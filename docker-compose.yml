@@ -146,6 +146,41 @@ services:
       start_period: 10s
     mem_limit: 512m
 
+  # ------------------------------------------------------------------ App (profile app)
+  producer:
+    <<: *restart
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: docker/producer.Dockerfile
+    image: realtime-market-pipeline/producer:dev
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "${PRODUCER_METRICS_HOST_PORT:-8000}:8000"
+    environment:
+      PRODUCTS: ${PRODUCTS:-BTC-USD,ETH-USD,SOL-USD}
+      COINBASE_WS_URL: ${COINBASE_WS_URL:-wss://advanced-trade-ws.coinbase.com}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      TOPIC_TRADES: ${TOPIC_TRADES:-market.trades.v1}
+      TOPIC_DLQ: ${TOPIC_DLQ:-market.trades.dlq}
+      PRODUCER_METRICS_PORT: 8000
+      DEDUPE_CACHE_SIZE: ${DEDUPE_CACHE_SIZE:-50000}
+      DEDUPE_WARMUP_RECORDS: ${DEDUPE_WARMUP_RECORDS:-2000}
+      WS_STALE_AFTER_S: ${WS_STALE_AFTER_S:-15}
+      BACKOFF_BASE_S: ${BACKOFF_BASE_S:-1}
+      BACKOFF_MAX_S: ${BACKOFF_MAX_S:-60}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/metrics', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    # SIGTERM -> stop reading, flush every queued message to Kafka, exit.
+    stop_grace_period: 40s
+    mem_limit: 256m
+
   # ------------------------------------------------------------------ Monitoring
   kafka-exporter:
     <<: *restart

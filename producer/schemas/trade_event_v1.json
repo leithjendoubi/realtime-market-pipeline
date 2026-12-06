@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/realtime-market-pipeline/schemas/trade_event_v1.json",
+  "title": "TradeEvent v1",
+  "$comment": "Kafka message value on market.trades.v1 (spec §5). Field formats follow docs/fixture-notes.md. product_id gets an 'enum' of the configured PRODUCTS added at runtime (producer.normalise.build_validator), so the pair list stays defined once.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "trade_id",
+    "product_id",
+    "price",
+    "size",
+    "side",
+    "event_time",
+    "ingest_time"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "trade_id": {
+      "type": "string",
+      "pattern": "^[0-9]{1,30}$",
+      "$comment": "Exchange trade id: digits only in the fixture."
+    },
+    "product_id": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]+-[A-Z0-9]+$"
+    },
+    "price": {
+      "type": "string",
+      "pattern": "^(?=[0-9.]*[1-9])[0-9]{1,28}(\\.[0-9]{1,10})?$",
+      "$comment": "Positive decimal string (price > 0). Kept as a string to avoid float rounding; at most 28 integer + 10 fractional digits so DECIMAL(38,10) holds it exactly."
+    },
+    "size": {
+      "type": "string",
+      "pattern": "^(?=[0-9.]*[1-9])[0-9]{1,28}(\\.[0-9]{1,10})?$",
+      "$comment": "Positive decimal string (size > 0); same limits as price."
+    },
+    "side": { "enum": ["BUY", "SELL"] },
+    "event_time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$",
+      "$comment": "Exchange trade time, UTC, normalised to microseconds."
+    },
+    "ingest_time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$",
+      "$comment": "Producer receive time, UTC, microseconds."
+    }
+  }
+}

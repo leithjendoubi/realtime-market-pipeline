@@ -8,6 +8,9 @@ requires-python = ">=3.12,<3.13"
 # PySpark / delta-spark go in the `spark` dependency group (added in M3): locked in uv.lock but
 # installed only inside the Spark image, never on the Windows host (ADR-002).
 dependencies = [
+    "confluent-kafka>=2.16.2",
+    "jsonschema>=4.26.0",
+    "prometheus-client>=0.26.0",
     "psycopg[binary]>=3.3.9",
     "websockets>=17.4",
 ]

@@ -52,6 +52,13 @@ class Settings:
     grafana_admin_user: str
     grafana_admin_password: str
     prometheus_url: str
+    # Producer
+    producer_metrics_port: int
+    dedupe_cache_size: int
+    dedupe_warmup_records: int
+    ws_stale_after_s: float
+    backoff_base_s: float
+    backoff_max_s: float
 
     @property
     def postgres_dsn(self) -> str:
@@ -106,6 +113,16 @@ def read_dotenv(path: Path) -> dict[str, str]:
     return values
 
 
+def _float(env: Mapping[str, str], name: str, default: float) -> float:
+    raw = env.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise SettingsError(f"{name} must be a number, got {raw!r}") from exc
+
+
 def load_settings(env: Mapping[str, str] | None = None, dotenv: Path | None = None) -> Settings:
     """Build Settings from `env`.
 
@@ -137,4 +154,10 @@ def load_settings(env: Mapping[str, str] | None = None, dotenv: Path | None = No
         grafana_admin_user=env.get("GRAFANA_ADMIN_USER", "admin"),
         grafana_admin_password=env.get("GRAFANA_ADMIN_PASSWORD", "admin"),
         prometheus_url=env.get("PROMETHEUS_URL", "http://localhost:9090"),
+        producer_metrics_port=_int(env, "PRODUCER_METRICS_PORT", 8000),
+        dedupe_cache_size=_int(env, "DEDUPE_CACHE_SIZE", 50_000),
+        dedupe_warmup_records=_int(env, "DEDUPE_WARMUP_RECORDS", 2_000),
+        ws_stale_after_s=_float(env, "WS_STALE_AFTER_S", 15.0),
+        backoff_base_s=_float(env, "BACKOFF_BASE_S", 1.0),
+        backoff_max_s=_float(env, "BACKOFF_MAX_S", 60.0),
     )

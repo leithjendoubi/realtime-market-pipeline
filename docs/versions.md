@@ -40,4 +40,9 @@ Locked in `uv.lock`; this table lists the direct dependencies.
 | Python | 3.12 | host + all images |
 | uv | 0.13.13 | host + CI + images |
 | websockets | 17.4 | `scripts/record_ws.py`, producer |
+| confluent-kafka | 2.16.2 | producer, scripts (bundles librdkafka with zstd) |
+| jsonschema | 4.26.0 | producer validation (Draft 2020-12) |
+| prometheus-client | 0.26.0 | producer `/metrics` |
+| psycopg[binary] | 3.3.9 | scripts, Spark sinks |
+| uv (image) | `ghcr.io/astral-sh/uv:0.13.13` | producer + Spark images |
 | pytest / ruff | see `uv.lock` | dev |
