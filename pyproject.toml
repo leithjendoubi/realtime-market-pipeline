@@ -7,7 +7,10 @@ requires-python = ">=3.12,<3.13"
 # Runtime deps are added per milestone (M1: websockets; M2: confluent-kafka, jsonschema, ...).
 # PySpark / delta-spark go in the `spark` dependency group (added in M3): locked in uv.lock but
 # installed only inside the Spark image, never on the Windows host (ADR-002).
-dependencies = []
+dependencies = [
+    "psycopg[binary]>=3.3.9",
+    "websockets>=17.4",
+]
 
 [dependency-groups]
 dev = [

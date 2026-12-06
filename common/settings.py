@@ -2,8 +2,8 @@
 
 Every component (producer, Spark jobs, scripts) loads config through `load_settings()`, so the
 pair list and topic names are defined in exactly one place. Defaults target a process running on
-the host (Kafka external listener `localhost:29092`); Compose services override them via `.env`
-or `environment:`.
+the host (Kafka external listener `localhost:29092`, Postgres on `localhost:5442`); Compose
+services override them via `.env` or `environment:`.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 DEFAULT_PRODUCTS = ("BTC-USD", "ETH-USD", "SOL-USD")
 
@@ -26,10 +27,38 @@ class SettingsError(ValueError):
 @dataclass(frozen=True, slots=True)
 class Settings:
     products: tuple[str, ...]
+    # Kafka
     kafka_bootstrap_servers: str
     topic_trades: str
     topic_dlq: str
     topic_alerts: str
+    # Source
+    coinbase_ws_url: str
+    # S3 / SeaweedFS
+    s3_endpoint: str
+    s3_access_key: str
+    s3_secret_key: str
+    s3_region: str
+    lake_bucket: str
+    # TimescaleDB
+    postgres_host: str
+    postgres_port: int
+    postgres_db: str
+    postgres_user: str
+    postgres_password: str
+    grafana_db_password: str
+    # UIs / APIs (used by checks and scripts on the host)
+    grafana_url: str
+    grafana_admin_user: str
+    grafana_admin_password: str
+    prometheus_url: str
+
+    @property
+    def postgres_dsn(self) -> str:
+        return (
+            f"host={self.postgres_host} port={self.postgres_port} dbname={self.postgres_db} "
+            f"user={self.postgres_user} password={self.postgres_password}"
+        )
 
 
 def parse_products(raw: str) -> tuple[str, ...]:
@@ -50,13 +79,62 @@ def parse_products(raw: str) -> tuple[str, ...]:
     return products
 
 
-def load_settings(env: Mapping[str, str] | None = None) -> Settings:
-    """Build Settings from `env` (defaults to `os.environ`)."""
-    env = os.environ if env is None else env
+def _int(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise SettingsError(f"{name} must be an integer, got {raw!r}") from exc
+
+
+def read_dotenv(path: Path) -> dict[str, str]:
+    """Parse a simple KEY=VALUE .env file (comments and blank lines ignored, no interpolation)."""
+    values: dict[str, str] = {}
+    if not path.is_file():
+        return values
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        values[key.strip()] = value
+    return values
+
+
+def load_settings(env: Mapping[str, str] | None = None, dotenv: Path | None = None) -> Settings:
+    """Build Settings from `env`.
+
+    With `env=None`, real environment variables win over the repo's `.env` file (if present),
+    which wins over the defaults below. The same `.env` feeds Docker Compose, so host scripts and
+    containers agree on ports and credentials.
+    """
+    if env is None:
+        env = {**read_dotenv(dotenv or Path(".env")), **os.environ}
     return Settings(
         products=parse_products(env.get("PRODUCTS", ",".join(DEFAULT_PRODUCTS))),
         kafka_bootstrap_servers=env.get("KAFKA_BOOTSTRAP_SERVERS", "localhost:29092"),
         topic_trades=env.get("TOPIC_TRADES", "market.trades.v1"),
         topic_dlq=env.get("TOPIC_DLQ", "market.trades.dlq"),
         topic_alerts=env.get("TOPIC_ALERTS", "market.alerts.v1"),
+        coinbase_ws_url=env.get("COINBASE_WS_URL", "wss://advanced-trade-ws.coinbase.com"),
+        s3_endpoint=env.get("S3_ENDPOINT", "http://localhost:8338"),
+        s3_access_key=env.get("S3_ACCESS_KEY", "lakeadmin"),
+        s3_secret_key=env.get("S3_SECRET_KEY", "lakeadmin-secret"),
+        s3_region=env.get("S3_REGION", "us-east-1"),
+        lake_bucket=env.get("LAKE_BUCKET", "lake"),
+        postgres_host=env.get("POSTGRES_HOST", "localhost"),
+        postgres_port=_int(env, "POSTGRES_PORT", 5442),
+        postgres_db=env.get("POSTGRES_DB", "market"),
+        postgres_user=env.get("POSTGRES_USER", "market"),
+        postgres_password=env.get("POSTGRES_PASSWORD", "market"),
+        grafana_db_password=env.get("GRAFANA_DB_PASSWORD", "grafana_ro"),
+        grafana_url=env.get("GRAFANA_URL", "http://localhost:3030"),
+        grafana_admin_user=env.get("GRAFANA_ADMIN_USER", "admin"),
+        grafana_admin_password=env.get("GRAFANA_ADMIN_PASSWORD", "admin"),
+        prometheus_url=env.get("PROMETHEUS_URL", "http://localhost:9090"),
     )

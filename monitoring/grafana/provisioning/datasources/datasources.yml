@@ -1,0 +1,27 @@
+# Provisioned datasources (FR-10). Fixed uids so dashboards can reference them.
+# $GRAFANA_DB_PASSWORD and $POSTGRES_DB come from the grafana container environment.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+
+  - name: TimescaleDB
+    uid: timescaledb
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: timescaledb:5432
+    user: grafana_ro
+    editable: false
+    jsonData:
+      database: $POSTGRES_DB
+      sslmode: disable
+      timescaledb: true
+      postgresVersion: 1700
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD

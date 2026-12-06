@@ -1,0 +1,222 @@
+# realtime-market-pipeline: local stack (spec §4).
+#
+#   make up        -> infra only (this file without profiles)
+#   make producer  -> + producer          (profile app, M2)
+#   make stream    -> + spark-bronze/-candles (profile app, M3/M4)
+#
+# Image tags are exact pins; see docs/versions.md. Host ports come from .env so this stack can
+# coexist with other projects; containers always talk to each other on the internal network.
+name: realtime-market-pipeline
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  # ------------------------------------------------------------------ Kafka (KRaft, single node)
+  kafka:
+    <<: *restart
+    image: apache/kafka:4.3.1
+    hostname: kafka
+    ports:
+      - "${KAFKA_HOST_PORT:-29092}:29092"
+    environment:
+      CLUSTER_ID: u_qhpd8TQvqi2sOrmIGEpw   # fixed KRaft cluster id (base64 UUID)
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # INTERNAL for containers (kafka:9092), EXTERNAL for host processes (localhost:29092).
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:${KAFKA_HOST_PORT:-29092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Topics are created explicitly by kafka-init; a typo must fail, not create a new topic.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xms384m -Xmx384m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 15s
+      retries: 12
+      start_period: 20s
+    mem_limit: 768m
+
+  kafka-init:
+    image: apache/kafka:4.3.1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["sh", "/init/kafka-init.sh"]
+    environment:
+      BOOTSTRAP: kafka:9092
+      TOPIC_TRADES: ${TOPIC_TRADES:-market.trades.v1}
+      TOPIC_DLQ: ${TOPIC_DLQ:-market.trades.dlq}
+      TOPIC_ALERTS: ${TOPIC_ALERTS:-market.alerts.v1}
+      KAFKA_HEAP_OPTS: -Xmx128m
+    volumes:
+      - ./docker/init/kafka-init.sh:/init/kafka-init.sh:ro
+    restart: "no"
+    mem_limit: 256m
+
+  kafka-ui:
+    <<: *restart
+    image: kafbat/kafka-ui:v1.5.1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "${KAFKA_UI_HOST_PORT:-8090}:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      JAVA_OPTS: -Xms128m -Xmx256m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 448m
+
+  # ------------------------------------------------------------------ S3 (SeaweedFS)
+  seaweedfs:
+    <<: *restart
+    image: chrislusf/seaweedfs:4.56
+    entrypoint: ["sh", "/init/seaweedfs.sh"]
+    ports:
+      - "${S3_HOST_PORT:-8338}:8333"
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-lakeadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-lakeadmin-secret}
+    volumes:
+      - ./docker/init/seaweedfs.sh:/init/seaweedfs.sh:ro
+      - seaweedfs-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    mem_limit: 384m
+
+  seaweedfs-init:
+    image: chrislusf/seaweedfs:4.56
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    entrypoint: ["sh", "/init/seaweedfs-init.sh"]
+    environment:
+      LAKE_BUCKET: ${LAKE_BUCKET:-lake}
+    volumes:
+      - ./docker/init/seaweedfs-init.sh:/init/seaweedfs-init.sh:ro
+    restart: "no"
+    mem_limit: 128m
+
+  # ------------------------------------------------------------------ Serving (TimescaleDB)
+  timescaledb:
+    <<: *restart
+    image: timescale/timescaledb:2.32.2-pg17
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=60", "-c", "timezone=UTC", "-c", "log_timezone=UTC"]
+    ports:
+      - "${POSTGRES_HOST_PORT:-5442}:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-market}
+      POSTGRES_USER: ${POSTGRES_USER:-market}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-market}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana_ro}
+      TZ: UTC
+    volumes:
+      # Runs only on an empty volume: after editing sql/init/*, run `make reset`.
+      - ./sql/init:/docker-entrypoint-initdb.d:ro
+      - timescale-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    mem_limit: 512m
+
+  # ------------------------------------------------------------------ Monitoring
+  kafka-exporter:
+    <<: *restart
+    image: danielqsj/kafka-exporter:v1.12.0
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    command: ["--kafka.server=kafka:9092", "--web.listen-address=:9308"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9308/metrics"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    mem_limit: 96m
+
+  prometheus:
+    <<: *restart
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "${PROMETHEUS_HOST_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 256m
+
+  grafana:
+    <<: *restart
+    image: grafana/grafana:12.4.16
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      prometheus:
+        condition: service_healthy
+    ports:
+      - "${GRAFANA_HOST_PORT:-3030}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # Read by datasources.yml ($GRAFANA_DB_PASSWORD, $POSTGRES_DB).
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana_ro}
+      POSTGRES_DB: ${POSTGRES_DB:-market}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    mem_limit: 256m
+
+volumes:
+  kafka-data:
+  seaweedfs-data:
+  timescale-data:
+  prometheus-data:
+  grafana-data:

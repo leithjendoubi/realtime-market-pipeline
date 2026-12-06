@@ -1,0 +1,11 @@
+# Dashboards are JSON files in monitoring/grafana/dashboards/ (mounted read-only), never click-built.
+apiVersion: 1
+
+providers:
+  - name: realtime-market-pipeline
+    folder: Realtime market pipeline
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

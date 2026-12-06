@@ -54,7 +54,7 @@ test:
 
 # ---------------------------------------------------------------- stack
 up:
-	$(COMPOSE) up -d --wait
+	uv run python -m scripts.stack up --compose "$(COMPOSE)"
 
 down:
 	$(COMPOSE) down
@@ -73,10 +73,10 @@ record:
 	uv run python -m scripts.record_ws --minutes $(MIN)
 
 producer:
-	$(COMPOSE) --profile app up -d --build producer
+	uv run python -m scripts.stack up --compose "$(COMPOSE)" --profile app producer
 
 stream:
-	$(COMPOSE) --profile app up -d --build spark-bronze spark-candles
+	uv run python -m scripts.stack up --compose "$(COMPOSE)" --profile app spark-bronze spark-candles
 
 drill:
 	$(if $(T),,$(error Usage: make drill T=T1 -- one of T1..T6))
