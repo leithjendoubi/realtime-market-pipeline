@@ -1,0 +1,87 @@
+# realtime-market-pipeline task runner.
+#
+# Must work under both cmd.exe/sh on Windows (scoop GNU make) and sh on Linux CI:
+# one plain command per recipe line, no shell-specific syntax. Logic belongs in Python (scripts/).
+# make uses sh when it is on PATH (Git Bash, CI) and cmd.exe otherwise (PowerShell), so echo
+# text must avoid ( ) quotes & | < > ; - cmd prints quotes literally, sh chokes on parentheses.
+# Targets tagged (Mx) are wired to their final interface and become functional in that milestone.
+
+COMPOSE ?= docker compose
+MIN     ?= 10
+T       ?=
+FROM    ?=
+TO      ?=
+S       ?=
+
+.DEFAULT_GOAL := help
+.PHONY: help install lint format test test-unit up down reset ps logs record producer stream drill replay
+
+help:
+	@echo Usage: make TARGET
+	@echo   install     create .venv from uv.lock
+	@echo   lint        ruff check + format check
+	@echo   format      ruff autofix + format
+	@echo   test-unit   fast offline unit tests on the host
+	@echo   test        all tests - from M3 inside the Spark image
+	@echo   up          start infra stack and wait until healthy - M1
+	@echo   down        stop the stack
+	@echo   reset       stop the stack AND delete volumes - needed after editing sql/init
+	@echo   ps          show service status
+	@echo   logs        follow logs, optionally S=service
+	@echo   record      record MIN minutes of raw WebSocket messages to the fixture - M1
+	@echo   producer    start ingestion - M2
+	@echo   stream      start spark-bronze + spark-candles - M3/M4
+	@echo   drill       run a failure drill: T=T1..T6 - M6
+	@echo   replay      recompute candles from bronze: FROM=iso TO=iso - M6
+
+# ---------------------------------------------------------------- dev
+install:
+	uv sync --locked
+
+lint:
+	uv run ruff check .
+	uv run ruff format --check .
+
+format:
+	uv run ruff check --fix .
+	uv run ruff format .
+
+test-unit:
+	uv run pytest tests/unit -m "not spark"
+
+test:
+	uv run pytest
+
+# ---------------------------------------------------------------- stack
+up:
+	$(COMPOSE) up -d --wait
+
+down:
+	$(COMPOSE) down
+
+reset:
+	$(COMPOSE) down -v --remove-orphans
+
+ps:
+	$(COMPOSE) ps
+
+logs:
+	$(COMPOSE) logs -f --tail=100 $(S)
+
+# ---------------------------------------------------------------- pipeline
+record:
+	uv run python -m scripts.record_ws --minutes $(MIN)
+
+producer:
+	$(COMPOSE) --profile app up -d --build producer
+
+stream:
+	$(COMPOSE) --profile app up -d --build spark-bronze spark-candles
+
+drill:
+	$(if $(T),,$(error Usage: make drill T=T1 -- one of T1..T6))
+	uv run python -m scripts.drills $(T)
+
+replay:
+	$(if $(and $(FROM),$(TO)),,$(error Usage: make replay FROM=2026-12-06T12:00:00Z TO=2026-12-06T13:00:00Z))
+	$(COMPOSE) --profile app run --rm spark-candles python -m streaming.jobs.replay_batch --from $(FROM) --to $(TO)

@@ -1,0 +1,54 @@
+[project]
+name = "realtime-market-pipeline"
+version = "0.1.0"
+description = "Live crypto trades -> Kafka -> Spark Structured Streaming -> 1-minute candles, VWAP and alerts, with Delta replay and full monitoring."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+# Runtime deps are added per milestone (M1: websockets; M2: confluent-kafka, jsonschema, ...).
+# PySpark / delta-spark go in the `spark` dependency group (added in M3): locked in uv.lock but
+# installed only inside the Spark image, never on the Windows host (ADR-002).
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv]
+# Application repo, not a library: run modules from the repo root (python -m producer.main).
+package = false
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # isort
+    "B",        # bugbear
+    "UP",       # pyupgrade
+    "N",        # pep8-naming
+    "SIM",      # simplify
+    "PT",       # pytest style
+    "DTZ",      # naive datetimes are bugs here: everything is UTC
+    "RUF",      # ruff-specific
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["common", "producer", "streaming", "scripts"]
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "unit: fast, offline, no Docker",
+    "spark: needs a SparkSession (runs inside the Spark image, never on the Windows host)",
+    "integration: needs the Compose stack (make up)",
+]

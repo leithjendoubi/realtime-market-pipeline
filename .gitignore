@@ -1,0 +1,48 @@
+# --- Original spec PDFs: local-only; docs/spec.md is the committed version ---
+/Realtime_Market_Pipeline_*.pdf
+
+# --- Secrets / local config ---
+.env
+.env.*
+!.env.example
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- Spark / Delta local artefacts (real data lives in SeaweedFS volumes, never in git) ---
+spark-warehouse/
+metastore_db/
+derby.log
+checkpoints/
+_checkpoints/
+data/
+*.crc
+*.parquet
+
+# --- Recorded data: only the committed fixture is tracked ---
+*.jsonl
+!tests/fixtures/coinbase_market_trades.jsonl
+
+# --- Logs ---
+*.log
+logs/
+
+# --- IDE / OS ---
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
