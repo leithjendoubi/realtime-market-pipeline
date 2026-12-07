@@ -20,6 +20,10 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+spark = [
+    "delta-spark==4.3.1",
+    "pyspark==4.1.1",
+]
 
 [tool.uv]
 # Application repo, not a library: run modules from the repo root (python -m producer.main).
@@ -44,6 +48,8 @@ select = [
     "DTZ",      # naive datetimes are bugs here: everything is UTC
     "RUF",      # ruff-specific
 ]
+# PySpark convention: `from pyspark.sql import functions as F, types as T`.
+ignore = ["N812"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["common", "producer", "streaming", "scripts"]

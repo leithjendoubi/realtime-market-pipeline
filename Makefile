@@ -14,7 +14,7 @@ TO      ?=
 S       ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint format test test-unit up down reset ps logs record producer stream drill replay
+.PHONY: help install lint format test test-unit check-bronze up down reset ps logs record producer stream drill replay
 
 help:
 	@echo Usage: make TARGET
@@ -22,7 +22,8 @@ help:
 	@echo   lint        ruff check + format check
 	@echo   format      ruff autofix + format
 	@echo   test-unit   fast offline unit tests on the host
-	@echo   test        all tests - from M3 inside the Spark image
+	@echo   test        all tests inside the Spark image - integration needs make up
+	@echo   check-bronze  bronze row count, offsets, duplicates and gaps
 	@echo   up          start infra stack and wait until healthy - M1
 	@echo   down        stop the stack
 	@echo   reset       stop the stack AND delete volumes - needed after editing sql/init
@@ -50,7 +51,10 @@ test-unit:
 	uv run pytest tests/unit -m "not spark"
 
 test:
-	uv run pytest
+	$(COMPOSE) --profile tools run --rm spark-tools python -m pytest
+
+check-bronze:
+	$(COMPOSE) --profile tools run --rm spark-tools python -m scripts.check_bronze
 
 # ---------------------------------------------------------------- stack
 up:
@@ -84,4 +88,4 @@ drill:
 
 replay:
 	$(if $(and $(FROM),$(TO)),,$(error Usage: make replay FROM=2026-12-06T12:00:00Z TO=2026-12-06T13:00:00Z))
-	$(COMPOSE) --profile app run --rm spark-candles python -m streaming.jobs.replay_batch --from $(FROM) --to $(TO)
+	$(COMPOSE) --profile tools run --rm spark-tools python -m streaming.jobs.replay_batch --from $(FROM) --to $(TO)

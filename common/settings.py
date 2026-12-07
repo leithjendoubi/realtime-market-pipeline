@@ -59,6 +59,17 @@ class Settings:
     ws_stale_after_s: float
     backoff_base_s: float
     backoff_max_s: float
+    # Spark
+    spark_trigger_seconds: float
+    spark_max_offsets_per_trigger: int
+
+    @property
+    def bronze_path(self) -> str:
+        return f"s3a://{self.lake_bucket}/bronze/trades"
+
+    def checkpoint_path(self, query_name: str, version: str = "v1") -> str:
+        """Versioned checkpoint per query: bump the version on incompatible query changes."""
+        return f"s3a://{self.lake_bucket}/_checkpoints/{query_name}/{version}"
 
     @property
     def postgres_dsn(self) -> str:
@@ -131,7 +142,11 @@ def load_settings(env: Mapping[str, str] | None = None, dotenv: Path | None = No
     containers agree on ports and credentials.
     """
     if env is None:
-        env = {**read_dotenv(dotenv or Path(".env")), **os.environ}
+        # In containers the repo (with the host's .env) may be bind-mounted at /app; the
+        # container's own environment is authoritative there, so the file is ignored.
+        in_container = os.environ.get("RMP_IN_CONTAINER") == "1"
+        file_values = {} if in_container else read_dotenv(dotenv or Path(".env"))
+        env = {**file_values, **os.environ}
     return Settings(
         products=parse_products(env.get("PRODUCTS", ",".join(DEFAULT_PRODUCTS))),
         kafka_bootstrap_servers=env.get("KAFKA_BOOTSTRAP_SERVERS", "localhost:29092"),
@@ -160,4 +175,6 @@ def load_settings(env: Mapping[str, str] | None = None, dotenv: Path | None = No
         ws_stale_after_s=_float(env, "WS_STALE_AFTER_S", 15.0),
         backoff_base_s=_float(env, "BACKOFF_BASE_S", 1.0),
         backoff_max_s=_float(env, "BACKOFF_MAX_S", 60.0),
+        spark_trigger_seconds=_float(env, "SPARK_TRIGGER_SECONDS", 5.0),
+        spark_max_offsets_per_trigger=_int(env, "SPARK_MAX_OFFSETS_PER_TRIGGER", 200_000),
     )
