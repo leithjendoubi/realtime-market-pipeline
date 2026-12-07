@@ -133,6 +133,7 @@ def test_heartbeats_and_subscriptions_produce_nothing(fixture_lines: list[str]) 
         (_trades_msg({**GOOD, "size": "1e-5"}), SCHEMA_VIOLATION),
         (_trades_msg({**GOOD, "price": 1404.96}), SCHEMA_VIOLATION),  # float, not string
         (_trades_msg({**GOOD, "price": "1.12345678901"}), SCHEMA_VIOLATION),  # > DECIMAL(38,10)
+        (_trades_msg({**GOOD, "size": "1234567890123"}), SCHEMA_VIOLATION),  # > 12 int digits
         (_trades_msg({**GOOD, "side": "buy"}), SCHEMA_VIOLATION),
         (_trades_msg({**GOOD, "trade_id": 861492720}), SCHEMA_VIOLATION),
         (_trades_msg({**GOOD, "time": "yesterday"}), BAD_EVENT_TIME),

@@ -28,12 +28,12 @@
     },
     "price": {
       "type": "string",
-      "pattern": "^(?=[0-9.]*[1-9])[0-9]{1,28}(\\.[0-9]{1,10})?$",
-      "$comment": "Positive decimal string (price > 0). Kept as a string to avoid float rounding; at most 28 integer + 10 fractional digits so DECIMAL(38,10) holds it exactly."
+      "pattern": "^(?=[0-9.]*[1-9])[0-9]{1,12}(\\.[0-9]{1,10})?$",
+      "$comment": "Positive decimal string (price > 0). Kept as a string to avoid float rounding; at most 12 integer + 10 fractional digits: fits DECIMAL(38,10) exactly and the bounded VWAP arithmetic of ADR-006."
     },
     "size": {
       "type": "string",
-      "pattern": "^(?=[0-9.]*[1-9])[0-9]{1,28}(\\.[0-9]{1,10})?$",
+      "pattern": "^(?=[0-9.]*[1-9])[0-9]{1,12}(\\.[0-9]{1,10})?$",
       "$comment": "Positive decimal string (size > 0); same limits as price."
     },
     "side": { "enum": ["BUY", "SELL"] },
