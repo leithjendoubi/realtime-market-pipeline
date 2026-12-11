@@ -30,7 +30,12 @@ x-spark-env: &spark-env
   POSTGRES_USER: ${POSTGRES_USER:-market}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-market}
   SPARK_TRIGGER_SECONDS: ${SPARK_TRIGGER_SECONDS:-5}
+  BRONZE_TRIGGER_SECONDS: ${BRONZE_TRIGGER_SECONDS:-15}
   SPARK_MAX_OFFSETS_PER_TRIGGER: ${SPARK_MAX_OFFSETS_PER_TRIGGER:-200000}
+  ALERT_PRICE_MOVE_PCT: ${ALERT_PRICE_MOVE_PCT:-0.25}
+  ALERT_VOLUME_K: ${ALERT_VOLUME_K:-3}
+  ALERT_MIN_HISTORY: ${ALERT_MIN_HISTORY:-10}
+  ALERT_LOOKBACK_MINUTES: ${ALERT_LOOKBACK_MINUTES:-120}
 
 x-spark: &spark
   build:
@@ -106,8 +111,10 @@ services:
     restart: "no"
     mem_limit: 256m
 
+  # Opt-in (make ui): ~350 MB that the Spark jobs need more (spec §11 risk mitigation).
   kafka-ui:
     <<: *restart
+    profiles: ["ui"]
     image: kafbat/kafka-ui:v1.5.1
     depends_on:
       kafka:
@@ -145,7 +152,7 @@ services:
       timeout: 5s
       retries: 12
       start_period: 15s
-    mem_limit: 384m
+    mem_limit: 512m
 
   seaweedfs-init:
     image: chrislusf/seaweedfs:4.56
@@ -233,7 +240,7 @@ services:
       retries: 8
       start_period: 60s
     stop_grace_period: 30s
-    mem_limit: 1200m
+    mem_limit: 1g
 
   spark-candles:
     <<: [*spark, *restart]
@@ -242,14 +249,14 @@ services:
       - "${SPARK_CANDLES_UI_HOST_PORT:-4041}:4040"
     healthcheck: *spark-health
     stop_grace_period: 30s
-    mem_limit: 1200m
+    mem_limit: 1g
 
   # One-off Spark container: tests (make test), checks, replay. Not long-running.
   spark-tools:
     <<: *spark
     profiles: ["tools"]
     command: ["python", "-m", "pytest"]
-    mem_limit: 1200m
+    mem_limit: 1g
 
   # ------------------------------------------------------------------ Monitoring
   kafka-exporter:

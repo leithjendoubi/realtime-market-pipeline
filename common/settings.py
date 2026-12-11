@@ -52,6 +52,7 @@ class Settings:
     grafana_admin_user: str
     grafana_admin_password: str
     prometheus_url: str
+    spark_candles_ui_url: str
     # Producer
     producer_metrics_port: int
     dedupe_cache_size: int
@@ -61,7 +62,13 @@ class Settings:
     backoff_max_s: float
     # Spark
     spark_trigger_seconds: float
+    bronze_trigger_seconds: float
     spark_max_offsets_per_trigger: int
+    # Alerts (ADR-004)
+    alert_price_move_pct: float
+    alert_volume_k: float
+    alert_min_history: int
+    alert_lookback_minutes: int
 
     @property
     def bronze_path(self) -> str:
@@ -169,6 +176,7 @@ def load_settings(env: Mapping[str, str] | None = None, dotenv: Path | None = No
         grafana_admin_user=env.get("GRAFANA_ADMIN_USER", "admin"),
         grafana_admin_password=env.get("GRAFANA_ADMIN_PASSWORD", "admin"),
         prometheus_url=env.get("PROMETHEUS_URL", "http://localhost:9090"),
+        spark_candles_ui_url=env.get("SPARK_CANDLES_UI_URL", "http://localhost:4041"),
         producer_metrics_port=_int(env, "PRODUCER_METRICS_PORT", 8000),
         dedupe_cache_size=_int(env, "DEDUPE_CACHE_SIZE", 50_000),
         dedupe_warmup_records=_int(env, "DEDUPE_WARMUP_RECORDS", 2_000),
@@ -176,5 +184,10 @@ def load_settings(env: Mapping[str, str] | None = None, dotenv: Path | None = No
         backoff_base_s=_float(env, "BACKOFF_BASE_S", 1.0),
         backoff_max_s=_float(env, "BACKOFF_MAX_S", 60.0),
         spark_trigger_seconds=_float(env, "SPARK_TRIGGER_SECONDS", 5.0),
+        bronze_trigger_seconds=_float(env, "BRONZE_TRIGGER_SECONDS", 15.0),
         spark_max_offsets_per_trigger=_int(env, "SPARK_MAX_OFFSETS_PER_TRIGGER", 200_000),
+        alert_price_move_pct=_float(env, "ALERT_PRICE_MOVE_PCT", 0.25),
+        alert_volume_k=_float(env, "ALERT_VOLUME_K", 3.0),
+        alert_min_history=_int(env, "ALERT_MIN_HISTORY", 10),
+        alert_lookback_minutes=_int(env, "ALERT_LOOKBACK_MINUTES", 120),
     )

@@ -18,7 +18,9 @@ from __future__ import annotations
 import logging
 
 from common.settings import Settings, load_settings
+from streaming.lib.alerts import AlertConfig, KafkaAlertPublisher
 from streaming.lib.candles import build_candles
+from streaming.lib.progress import register_progress_listener
 from streaming.lib.schema import parse_kafka, valid_trades
 from streaming.lib.sinks import make_candles_sink
 from streaming.lib.spark import build_spark
@@ -43,6 +45,15 @@ def candles_stream(source):
     return build_candles(valid_trades(parse_kafka(source)))
 
 
+def alert_config(s: Settings) -> AlertConfig:
+    return AlertConfig(
+        price_move_pct=s.alert_price_move_pct,
+        volume_k=s.alert_volume_k,
+        min_history=s.alert_min_history,
+        lookback_minutes=s.alert_lookback_minutes,
+    )
+
+
 def start(
     spark,
     s: Settings,
@@ -52,11 +63,19 @@ def start(
     table: str = "candles_1m",
     available_now: bool = False,
     query_name: str = QUERY_NAME,
+    alerts: bool = True,
 ):
     writer = (
         candles_stream(kafka_source(spark, s, topic))
         .writeStream.outputMode("update")
-        .foreachBatch(make_candles_sink(s.postgres_dsn, table))
+        .foreachBatch(
+            make_candles_sink(
+                s.postgres_dsn,
+                table,
+                alert_config(s) if alerts else None,
+                KafkaAlertPublisher(s.kafka_bootstrap_servers, s.topic_alerts) if alerts else None,
+            )
+        )
         .option(
             "checkpointLocation", checkpoint or s.checkpoint_path(QUERY_NAME, CHECKPOINT_VERSION)
         )
@@ -73,6 +92,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s level=%(levelname)s %(message)s")
     s = load_settings()
     spark = build_spark(QUERY_NAME, s)
+    register_progress_listener(spark, s)
     query = start(spark, s)
     log.info(
         "event=started query=%s id=%s checkpoint=%s",

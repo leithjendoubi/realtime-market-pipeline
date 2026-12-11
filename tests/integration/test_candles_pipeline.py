@@ -123,6 +123,7 @@ def run_once(spark, s, topic: str, table: str, checkpoint: Path) -> None:
         table=table,
         available_now=True,
         query_name=f"it_{uuid.uuid4().hex[:6]}",
+        alerts=False,  # alert rules have their own integration test (test_alerts.py)
     )
     q.awaitTermination(600)
     assert q.exception() is None

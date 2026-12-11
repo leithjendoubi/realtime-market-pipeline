@@ -14,7 +14,7 @@ TO      ?=
 S       ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint format test test-unit check-bronze up down reset ps logs record producer stream drill replay
+.PHONY: help install lint format test test-unit check-bronze ui up down reset ps logs record producer stream drill replay
 
 help:
 	@echo Usage: make TARGET
@@ -25,6 +25,7 @@ help:
 	@echo   test        all tests inside the Spark image - integration needs make up
 	@echo   check-bronze  bronze row count, offsets, duplicates and gaps
 	@echo   up          start infra stack and wait until healthy - M1
+	@echo   ui          start Kafka UI - opt-in to save memory
 	@echo   down        stop the stack
 	@echo   reset       stop the stack AND delete volumes - needed after editing sql/init
 	@echo   ps          show service status
@@ -60,11 +61,14 @@ check-bronze:
 up:
 	uv run python -m scripts.stack up --compose "$(COMPOSE)"
 
+ui:
+	$(COMPOSE) --profile ui up -d kafka-ui
+
 down:
-	$(COMPOSE) down
+	$(COMPOSE) --profile app --profile tools --profile ui down
 
 reset:
-	$(COMPOSE) down -v --remove-orphans
+	$(COMPOSE) --profile app --profile tools --profile ui down -v --remove-orphans
 
 ps:
 	$(COMPOSE) ps

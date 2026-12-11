@@ -1,4 +1,4 @@
-"""foreachBatch sinks into TimescaleDB (FR-06; alerts FR-07 arrive in M5).
+"""foreachBatch sinks into TimescaleDB (FR-06) with alert evaluation (FR-07, ADR-004).
 
 Spark gives at-least-once delivery to external sinks: after a crash the last micro-batch runs
 again with the same offsets, the same state and the same batch_id. Upserting on the natural key
@@ -14,6 +14,8 @@ from typing import Any
 
 import psycopg
 from psycopg import sql
+
+from streaming.lib.alerts import AlertConfig, AlertPublisher, evaluate_alerts
 
 UPSERT_COLUMNS = (
     "product_id",
@@ -65,13 +67,28 @@ def upsert_candles_rows(
     return len(rows)
 
 
-def make_candles_sink(dsn: str, table: str = "candles_1m"):
-    """foreachBatch callback: one transaction per micro-batch."""
+def make_candles_sink(
+    dsn: str,
+    table: str = "candles_1m",
+    alert_config: AlertConfig | None = None,
+    alert_publisher: AlertPublisher | None = None,
+    alerts_table: str = "alerts",
+):
+    """foreachBatch callback: one Postgres transaction per micro-batch.
+
+    upsert candles -> (alerts: insert ON CONFLICT DO NOTHING RETURNING -> publish + flush) ->
+    commit (ADR-004). Any exception rolls the transaction back and fails the batch, which Spark
+    re-runs from the checkpoint on restart.
+    """
 
     def upsert_candles(batch_df, batch_id: int) -> None:
         # Candle batches are small (<= products x open minutes), so collecting is fine.
         rows = candle_rows(batch_df.collect())
         with psycopg.connect(dsn, autocommit=False) as conn, conn.transaction():
             upsert_candles_rows(conn, rows, table)
+            if alert_config is not None and rows:
+                new_alerts = evaluate_alerts(conn, alert_config, table, alerts_table)
+                if new_alerts and alert_publisher is not None:
+                    alert_publisher.publish(new_alerts)
 
     return upsert_candles

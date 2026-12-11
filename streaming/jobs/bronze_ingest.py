@@ -2,6 +2,10 @@
 
     python -m streaming.jobs.bronze_ingest        # Compose service spark-bronze (make stream)
 
+Trigger: BRONZE_TRIGGER_SECONDS (default 15 s, not the 5 s of candles). Bronze feeds replay and
+audit, not dashboards; on SeaweedFS a Delta commit takes ~5 s, so a 5 s trigger kept falling behind
+and produced many tiny files.
+
 What the checkpoint (s3a://lake/_checkpoints/bronze_ingest/v1) stores:
 - offsets/<batch>: the Kafka offset range planned for each micro-batch, written BEFORE the batch
   runs (the write-ahead log);
@@ -25,6 +29,7 @@ from __future__ import annotations
 import logging
 
 from common.settings import Settings, load_settings
+from streaming.lib.progress import register_progress_listener
 from streaming.lib.schema import parse_kafka
 from streaming.lib.spark import build_spark
 
@@ -48,7 +53,7 @@ def start(spark, s: Settings):
         .partitionBy("event_date")
         .option("checkpointLocation", s.checkpoint_path(QUERY_NAME))
         .queryName(QUERY_NAME)
-        .trigger(processingTime=f"{s.spark_trigger_seconds:g} seconds")
+        .trigger(processingTime=f"{s.bronze_trigger_seconds:g} seconds")
         .start(s.bronze_path)
     )
 
@@ -57,6 +62,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s level=%(levelname)s %(message)s")
     s = load_settings()
     spark = build_spark(QUERY_NAME, s)
+    register_progress_listener(spark, s)
     query = start(spark, s)
     log.info(
         "event=started query=%s id=%s path=%s checkpoint=%s",
