@@ -1,0 +1,75 @@
+# Drill T6: replay one closed hour from bronze
+started 2026-12-12T22:12:22Z
+
+== preconditions  [2026-12-12T22:12:22Z]
+-- first candle and first progress row
+select
+  (select min(bucket_start) from candles_1m) as first_candle,
+  (select min(recorded_at) from ops.stream_progress) as first_progress
+=> 1 rows
+   {first_candle=2026-12-11T05:46:00Z, first_progress=2026-12-11T05:49:55.440000+00:00}
+PASS live candles cover the whole hour from 2026-12-12T21:10:00Z
+-- rows dropped by watermark in the hour
+select
+  coalesce(sum(rows_dropped_by_watermark), 0) as dropped
+from ops.stream_progress where query_name = 'candles_1m'
+  and recorded_at >= %(from)s and recorded_at < %(to)s + interval '2 minutes'
+   params: {from=2026-12-12T21:10:00Z, to=2026-12-12T22:10:00Z}
+=> 1 rows
+   {dropped=0}
+PASS 0 rows dropped by the watermark in that hour (a clean hour)
+-- missing minutes per product (quiet minutes are gaps, never zero-filled)
+select p.product_id, m as missing_minute
+from unnest(%(products)s::text[]) p(product_id)
+cross join generate_series(%(from)s::timestamptz, %(to)s::timestamptz - interval '1 minute',
+                           interval '1 minute') m
+where not exists (select 1 from candles_1m c
+                  where c.product_id = p.product_id and c.bucket_start = m)
+order by 1, 2
+   params: {products=['BTC-USD', 'ETH-USD', 'SOL-USD'], from=2026-12-12T21:10:00Z, to=2026-12-12T22:10:00Z}
+=> 0 rows
+
+== replay  [2026-12-12T22:12:22Z]
+   waiting 7s until 2026-12-12T22:10:00Z is closed in candles_1m and in bronze
+$ docker compose --profile tools run --rm spark-tools python -m streaming.jobs.replay_batch --from 2026-12-12T21:10:00Z --to 2026-12-12T22:10:00Z
+   live max(last_event_time)=2026-12-12 22:14:59.207015+00:00 bronze max(event_time)=2026-12-12 22:13:59.531423+00:00
+   range [2026-12-12T21:10:00+00:00, 2026-12-12T22:10:00+00:00) closed up to 2026-12-12T22:10:00+00:00
+   -- live candles
+   select product_id, bucket_start, open, high, low, close, volume, vwap, trade_count, last_event_time, last_ingest_time from candles_1m
+   where bucket_start >= %(from)s and bucket_start + interval '1 minute' <= %(cutoff)s
+   order by product_id, bucket_start
+   => 180 rows
+   -- replayed candles (bronze, dedupe on product_id+trade_id) => 180 rows
+   -- rows dropped by watermark around the range
+   select coalesce(sum(rows_dropped_by_watermark), 0) from ops.stream_progress
+   where query_name = 'candles_1m' and recorded_at >= %(from)s
+     and recorded_at < %(to)s + interval '10 minutes'
+   => 0
+   -- diff rows (full outer join, every column, exact) => 0
+   REPLAY {"from": "2026-12-12T21:10:00Z", "to": "2026-12-12T22:10:00Z", "closed_until": "2026-12-12T22:10:00+00:00", "live_rows": 180, "replay_rows": 180, "diff_rows": 0, "dropped_by_watermark": 0}
+    Container realtime-market-pipeline-seaweedfs-1  Running
+    Container realtime-market-pipeline-kafka-1  Running
+    Container realtime-market-pipeline-timescaledb-1  Running
+    Container realtime-market-pipeline-seaweedfs-1  Waiting
+    Container realtime-market-pipeline-kafka-1  Waiting
+    Container realtime-market-pipeline-seaweedfs-1  Healthy
+    Container realtime-market-pipeline-seaweedfs-init-1  Starting
+    Container realtime-market-pipeline-kafka-1  Healthy
+    Container realtime-market-pipeline-kafka-init-1  Starting
+    Container realtime-market-pipeline-seaweedfs-init-1  Started
+    Container realtime-market-pipeline-kafka-init-1  Started
+   WARNING: Using incubator modules: jdk.incubator.vector
+   Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+   Setting default log level to "WARN".
+   To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+   26/12/12 22:13:26 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+   SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder".
+   SLF4J: Defaulting to no-operation (NOP) logger implementation
+   SLF4J: See http://www.slf4j.org/codes.html#StaticLoggerBinder for further details.
+   26/12/12 22:14:23 WARN SparkStringUtils: Truncated the string representation of a plan since it was too large. This behavior can be adjusted by setting 'spark.sql.debug.maxToStringFields'.
+   (exit 0)
+   replay summary: {'from': '2026-12-12T21:10:00Z', 'to': '2026-12-12T22:10:00Z', 'closed_until': '2026-12-12T22:10:00+00:00', 'live_rows': 180, 'replay_rows': 180, 'diff_rows': 0, 'dropped_by_watermark': 0, 'exit': 0}
+PASS replay of one hour [2026-12-12T21:10:00Z, 2026-12-12T22:10:00Z) equals candles_1m: 0 diff rows
+
+finished 2026-12-12T22:15:26Z
+RESULT T6 PASS 3/3

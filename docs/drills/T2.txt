@@ -1,0 +1,116 @@
+# Drill T2: stop the producer for 2 minutes
+started 2026-12-12T22:23:48Z
+
+== before  [2026-12-12T22:23:48Z]
+-- producer /metrics (before)
+   producer_trades_received_total = 83458
+   producer_duplicates_dropped_total = 498
+   producer_trades_produced_total = 82959
+   producer_dlq_total = 0
+   producer_reconnects_total = 0
+   producer_last_gap_seconds = 0
+   producer_gap_seconds_total = 0
+   producer_ws_connected = 1
+   producer_seconds_since_last_trade = 0.213464
+-- freshness: select extract(epoch from now() - max(updated_at))::float as age_s from candles_1m => 1.9 s
+
+== pause the producer for 120 s  [2026-12-12T22:23:48Z]
+   `docker compose pause` freezes the process (SIGSTOP via cgroup freezer): no trades are read or produced, and the Coinbase socket goes stale, exactly like a hung producer.
+$ docker compose pause producer
+    Container realtime-market-pipeline-producer-1  Paused
+   (exit 0)
+$ docker compose unpause producer
+    Container realtime-market-pipeline-producer-1  Unpaused
+   (exit 0)
+
+== recovery  [2026-12-12T22:25:49Z]
+-- producer /metrics (polling)
+   producer_trades_received_total = 83458
+   producer_duplicates_dropped_total = 498
+   producer_trades_produced_total = 82960
+   producer_dlq_total = 0
+   producer_reconnects_total = 0
+   producer_last_gap_seconds = 0
+   producer_gap_seconds_total = 0
+   producer_ws_connected = 1
+   producer_seconds_since_last_trade = 121.25
+-- producer /metrics (polling)
+   producer_trades_received_total = 83458
+   producer_duplicates_dropped_total = 498
+   producer_trades_produced_total = 82960
+   producer_dlq_total = 0
+   producer_reconnects_total = 1
+   producer_last_gap_seconds = 0
+   producer_gap_seconds_total = 0
+   producer_ws_connected = 0
+   producer_seconds_since_last_trade = 131.285
+-- producer /metrics (polling)
+   producer_trades_received_total = 83797
+   producer_duplicates_dropped_total = 498
+   producer_trades_produced_total = 83299
+   producer_dlq_total = 0
+   producer_reconnects_total = 1
+   producer_last_gap_seconds = 132.614
+   producer_gap_seconds_total = 132.614
+   producer_ws_connected = 1
+   producer_seconds_since_last_trade = 0.421217
+   waited 20s for: producer reconnected and logged the gap (reconnects counter grew)
+$ docker compose logs --no-color --since 2026-12-12T22:23:43Z producer
+   (exit 0)
+   log: producer-1  | ts=2026-12-12T22:25:59.949Z level=WARNING logger=producer.ws event=disconnected error=StaleConnectionError detail='no message for 15s' since_last_msg_s=130.8 retry_in_s=0.5 attempt=1
+   log: producer-1  | ts=2026-12-12T22:26:01.605Z level=INFO logger=producer.ws event=subscribed url=wss://advanced-trade-ws.coinbase.com products=BTC-USD,ETH-USD,SOL-USD channels=market_trades,heartbeats connection=2
+   log: producer-1  | ts=2026-12-12T22:26:01.727Z level=WARNING logger=producer.ws event=reconnected gap_s=132.6 connection=2
+PASS reconnect logged with its gap duration (gap_s=[132.6], outage 120 s)
+PASS producer_reconnects_total increased (visible on the Pipeline health dashboard)
+   duplicates dropped during recovery (snapshot replay): 0.0
+   waited 15s for: both queries report lag (maxOffsetsBehindLatest) = 0 in a batch after 2026-12-12T22:25:49Z
+   bronze_ingest: newest progress 2026-12-12T22:26:15Z lag=0
+   candles_1m: newest progress 2026-12-12T22:26:20Z lag=0
+PASS lag returned to 0 for both queries
+
+== gap in the candles  [2026-12-12T22:26:25Z]
+-- missing minutes per product (quiet minutes are gaps, never zero-filled)
+select p.product_id, m as missing_minute
+from unnest(%(products)s::text[]) p(product_id)
+cross join generate_series(%(from)s::timestamptz, %(to)s::timestamptz - interval '1 minute',
+                           interval '1 minute') m
+where not exists (select 1 from candles_1m c
+                  where c.product_id = p.product_id and c.bucket_start = m)
+order by 1, 2
+   params: {products=['BTC-USD', 'ETH-USD', 'SOL-USD'], from=2026-12-12T22:22:00Z, to=2026-12-12T22:27:00Z}
+=> 2 rows
+   {product_id=BTC-USD, missing_minute=2026-12-12T22:24:00Z}
+   {product_id=ETH-USD, missing_minute=2026-12-12T22:24:00Z}
+   Note: on re-subscribe Coinbase sends a snapshot of recent trades; trades from the outage that it contains are produced (late, deduplicated) and may fill outage minutes. Minutes listed above are real gaps and stay gaps (never zero-filled).
+-- candles over the outage window
+select product_id, bucket_start, trade_count, last_event_time, updated_at
+from candles_1m where bucket_start >= %(from)s and bucket_start < %(to)s order by 1, 2
+   params: {from=2026-12-12T22:22:00Z, to=2026-12-12T22:27:00Z}
+=> 13 rows
+   {product_id=BTC-USD, bucket_start=2026-12-12T22:22:00Z, trade_count=535, last_event_time=2026-12-12T22:22:59.944648+00:00, updated_at=2026-12-12T22:23:07.048777+00:00}
+   {product_id=BTC-USD, bucket_start=2026-12-12T22:23:00Z, trade_count=407, last_event_time=2026-12-12T22:23:48.211373+00:00, updated_at=2026-12-12T22:23:52.351899+00:00}
+   {product_id=BTC-USD, bucket_start=2026-12-12T22:25:00Z, trade_count=58, last_event_time=2026-12-12T22:25:59.547930+00:00, updated_at=2026-12-12T22:26:06.780744+00:00}
+   {product_id=BTC-USD, bucket_start=2026-12-12T22:26:00Z, trade_count=683, last_event_time=2026-12-12T22:26:59.685633+00:00, updated_at=2026-12-12T22:27:05.919218+00:00}
+   {product_id=ETH-USD, bucket_start=2026-12-12T22:22:00Z, trade_count=72, last_event_time=2026-12-12T22:22:59.623313+00:00, updated_at=2026-12-12T22:23:07.048777+00:00}
+   {product_id=ETH-USD, bucket_start=2026-12-12T22:23:00Z, trade_count=69, last_event_time=2026-12-12T22:23:47.925582+00:00, updated_at=2026-12-12T22:23:52.351899+00:00}
+   {product_id=ETH-USD, bucket_start=2026-12-12T22:25:00Z, trade_count=97, last_event_time=2026-12-12T22:25:59.595925+00:00, updated_at=2026-12-12T22:26:06.780744+00:00}
+   {product_id=ETH-USD, bucket_start=2026-12-12T22:26:00Z, trade_count=155, last_event_time=2026-12-12T22:26:59.555487+00:00, updated_at=2026-12-12T22:27:05.919218+00:00}
+   {product_id=SOL-USD, bucket_start=2026-12-12T22:22:00Z, trade_count=42, last_event_time=2026-12-12T22:22:58.942520+00:00, updated_at=2026-12-12T22:23:01.705647+00:00}
+   {product_id=SOL-USD, bucket_start=2026-12-12T22:23:00Z, trade_count=50, last_event_time=2026-12-12T22:23:47.786356+00:00, updated_at=2026-12-12T22:23:52.351899+00:00}
+   {product_id=SOL-USD, bucket_start=2026-12-12T22:24:00Z, trade_count=45, last_event_time=2026-12-12T22:24:59.934437+00:00, updated_at=2026-12-12T22:26:06.780744+00:00}
+   {product_id=SOL-USD, bucket_start=2026-12-12T22:25:00Z, trade_count=52, last_event_time=2026-12-12T22:25:57.435457+00:00, updated_at=2026-12-12T22:26:06.780744+00:00}
+   {product_id=SOL-USD, bucket_start=2026-12-12T22:26:00Z, trade_count=52, last_event_time=2026-12-12T22:26:56.864622+00:00, updated_at=2026-12-12T22:27:01.531785+00:00}
+-- after: duplicate candles (must be 0 rows)
+select product_id, bucket_start, count(*) from candles_1m
+group by 1,2 having count(*) > 1
+=> 0 rows
+-- after: candle invariants (must be 0 rows)
+select product_id, bucket_start from candles_1m
+where not (low <= least(open, close)
+  and greatest(open, close) <= high and low <= vwap and vwap <= high and volume > 0)
+=> 0 rows
+PASS 0 duplicate candles and 0 invariant violations
+   2 missing product-minutes in [2026-12-12T22:22:00Z, 2026-12-12T22:27:00Z)
+
+finished 2026-12-12T22:27:45Z
+RESULT T2 PASS 4/4

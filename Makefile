@@ -14,7 +14,7 @@ TO      ?=
 S       ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint format test test-unit check-bronze ui up down reset ps logs record producer stream drill replay
+.PHONY: help install lint format test test-unit check-bronze ui up down reset ps logs record producer stream drill drills drills-report measure replay
 
 help:
 	@echo Usage: make TARGET
@@ -34,7 +34,10 @@ help:
 	@echo   producer    start ingestion - M2
 	@echo   stream      start spark-bronze + spark-candles - M3/M4
 	@echo   drill       run a failure drill: T=T1..T6 - M6
+	@echo   drills      run all drills in order T6 T1 T2 T3 T5 T4, then rebuild docs/drills.md - M6
+	@echo   drills-report  rebuild docs/drills.md from docs/drills/T1..T6.txt - M6
 	@echo   replay      recompute candles from bronze: FROM=iso TO=iso - M6
+	@echo   measure     p50/p95 latency and events/s with the queries used
 
 # ---------------------------------------------------------------- dev
 install:
@@ -89,6 +92,15 @@ stream:
 drill:
 	$(if $(T),,$(error Usage: make drill T=T1 -- one of T1..T6))
 	uv run python -m scripts.drills $(T)
+
+drills:
+	uv run python -m scripts.drills.run_all
+
+drills-report:
+	uv run python -m scripts.drills.report
+
+measure:
+	uv run python -m scripts.measure
 
 replay:
 	$(if $(and $(FROM),$(TO)),,$(error Usage: make replay FROM=2026-12-06T12:00:00Z TO=2026-12-06T13:00:00Z))

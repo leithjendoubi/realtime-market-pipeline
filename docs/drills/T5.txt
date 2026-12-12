@@ -1,0 +1,154 @@
+# Drill T5: restart the Kafka broker
+started 2026-12-12T22:28:11Z
+
+== before  [2026-12-12T22:28:11Z]
+   market.trades.v1 end offsets: {0: 98075, 1: 0, 2: 31775}
+-- producer /metrics (before)
+   producer_trades_received_total = 85383
+   producer_duplicates_dropped_total = 498
+   producer_trades_produced_total = 84884
+   producer_dlq_total = 0
+   producer_reconnects_total = 1
+   producer_last_gap_seconds = 132.614
+   producer_gap_seconds_total = 132.614
+   producer_ws_connected = 1
+   producer_seconds_since_last_trade = 0.189503
+
+== restart kafka  [2026-12-12T22:28:11Z]
+$ docker compose restart kafka
+    Container realtime-market-pipeline-kafka-1  Restarting
+    Container realtime-market-pipeline-kafka-1  Started
+   (exit 0)
+$ docker compose ps --format {{.Status}} kafka
+   (exit 0)
+$ docker compose ps --format {{.Status}} kafka
+   (exit 0)
+$ docker compose ps --format {{.Status}} kafka
+   (exit 0)
+   waited 11s for: kafka healthy
+PASS kafka back and healthy
+
+== after  [2026-12-12T22:28:25Z]
+   waited 0s for: end offsets grow past the pre-restart offsets
+   market.trades.v1 end offsets: {0: 98197, 1: 0, 2: 31813}
+PASS offsets continue from where they were (no reset, no truncation)
+-- producer /metrics (after)
+   producer_trades_received_total = 85948
+   producer_duplicates_dropped_total = 498
+   producer_trades_produced_total = 85448
+   producer_dlq_total = 0
+   producer_reconnects_total = 1
+   producer_last_gap_seconds = 132.614
+   producer_gap_seconds_total = 132.614
+   producer_ws_connected = 1
+   producer_seconds_since_last_trade = 0.235866
+$ docker compose logs --no-color --since 2026-12-12T22:28:09Z producer
+   (exit 0)
+   log: producer-1  | %6|1797114492.964|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Disconnected: connection closed by peer: receive 0 after POLLIN (after 33ms in state UP)
+   log: producer-1  | %3|1797114493.024|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 2ms in state CONNECT)
+   log: producer-1  | %3|1797114493.194|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 0ms in state CONNECT)
+   log: producer-1  | %3|1797114493.519|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 0ms in state CONNECT)
+   log: producer-1  | %3|1797114497.781|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Failed to resolve 'kafka:9092': Name or service not known (after 3842ms in state CONNECT)
+   log: producer-1  | %3|1797114497.945|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 3ms in state CONNECT)
+   log: producer-1  | %3|1797114498.033|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 40ms in state CONNECT)
+   log: producer-1  | %3|1797114498.321|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 0ms in state CONNECT)
+   log: producer-1  | %3|1797114498.942|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 0ms in state CONNECT)
+   log: producer-1  | %3|1797114498.997|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 3ms in state CONNECT)
+   log: producer-1  | %3|1797114499.323|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 0ms in state CONNECT)
+   log: producer-1  | %3|1797114499.943|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 1ms in state CONNECT)
+   log: producer-1  | %3|1797114499.995|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 1ms in state CONNECT)
+   log: producer-1  | %3|1797114500.325|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 2ms in state CONNECT)
+   log: producer-1  | %3|1797114500.947|FAIL|market-producer#producer-2| [thrd:kafka:9092/bootstrap]: kafka:9092/bootstrap: Connect to ipv4#172.22.0.8:9092 failed: Connection refused (after 1ms in state CONNECT)
+   during the drill: received=565 duplicates_dropped=0 produced(acked)=564 delivery_errors=0
+PASS 0 messages finally failed delivery (librdkafka retried through the outage)
+PASS producer kept producing after the restart
+$ docker compose ps --format {{.Service}} {{.State}} {{.Status}} producer spark-bronze spark-candles
+   producer running Up 2 hours (healthy)
+   spark-bronze running Up 2 hours (healthy)
+   spark-candles running Up 11 minutes (healthy)
+   (exit 0)
+   waited 0s for: both queries report lag (maxOffsetsBehindLatest) = 0 in a batch after 2026-12-12T22:28:25Z
+   bronze_ingest: newest progress 2026-12-12T22:28:45Z lag=0
+   candles_1m: newest progress 2026-12-12T22:28:50Z lag=0
+PASS both Spark queries caught up (lag 0)
+$ docker compose --profile tools run --rm spark-tools python -m scripts.check_bronze
+   topic                part      rows   min_off   max_off  gaps  unparsed
+   market.trades.v1        0     99044         0     99043     0         0
+   market.trades.v1        2     32063         0     32062     0         0
+   total rows=131107 duplicate_offsets=0 gaps=0 delta_version=612
+   CHECK_BRONZE {"rows": 131107, "duplicates": 0, "gaps": 0, "delta_version": 612, "partitions": [{"partition": 0, "rows": 99044, "min_offset": 0, "max_offset": 99043, "gaps": 0, "unparsed": 0}, {"partition": 2, "rows": 32063, "min_offset": 0, "max_offset": 32062, "gaps": 0, "unparsed": 0}]}
+    Container realtime-market-pipeline-timescaledb-1  Running
+    Container realtime-market-pipeline-seaweedfs-1  Running
+    Container realtime-market-pipeline-kafka-1  Running
+    Container realtime-market-pipeline-seaweedfs-1  Waiting
+    Container realtime-market-pipeline-kafka-1  Waiting
+    Container realtime-market-pipeline-kafka-1  Healthy
+    Container realtime-market-pipeline-kafka-init-1  Starting
+    Container realtime-market-pipeline-seaweedfs-1  Healthy
+    Container realtime-market-pipeline-seaweedfs-init-1  Starting
+    Container realtime-market-pipeline-kafka-init-1  Started
+    Container realtime-market-pipeline-seaweedfs-init-1  Started
+   WARNING: Using incubator modules: jdk.incubator.vector
+   Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+   Setting default log level to "WARN".
+   To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+   26/12/12 22:29:41 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+   SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder".
+   SLF4J: Defaulting to no-operation (NOP) logger implementation
+   SLF4J: See http://www.slf4j.org/codes.html#StaticLoggerBinder for further details.
+   26/12/12 22:30:32 WARN SparkStringUtils: Truncated the string representation of a plan since it was too large. This behavior can be adjusted by setting 'spark.sql.debug.maxToStringFields'.
+   (exit 0)
+PASS bronze: 0 duplicate and 0 missing (partition, offset) pairs
+-- after: duplicate candles (must be 0 rows)
+select product_id, bucket_start, count(*) from candles_1m
+group by 1,2 having count(*) > 1
+=> 0 rows
+-- after: candle invariants (must be 0 rows)
+select product_id, bucket_start from candles_1m
+where not (low <= least(open, close)
+  and greatest(open, close) <= high and low <= vwap and vwap <= high and volume > 0)
+=> 0 rows
+PASS 0 duplicate candles and 0 invariant violations
+   waiting 43s until 2026-12-12T22:30:00Z is closed in candles_1m and in bronze
+$ docker compose --profile tools run --rm spark-tools python -m streaming.jobs.replay_batch --from 2026-12-12T22:26:00Z --to 2026-12-12T22:30:00Z
+   live max(last_event_time)=2026-12-12 22:34:59.440701+00:00 bronze max(event_time)=2026-12-12 22:33:44.523788+00:00
+   range [2026-12-12T22:26:00+00:00, 2026-12-12T22:30:00+00:00) closed up to 2026-12-12T22:30:00+00:00
+   -- live candles
+   select product_id, bucket_start, open, high, low, close, volume, vwap, trade_count, last_event_time, last_ingest_time from candles_1m
+   where bucket_start >= %(from)s and bucket_start + interval '1 minute' <= %(cutoff)s
+   order by product_id, bucket_start
+   => 12 rows
+   -- replayed candles (bronze, dedupe on product_id+trade_id) => 12 rows
+   -- rows dropped by watermark around the range
+   select coalesce(sum(rows_dropped_by_watermark), 0) from ops.stream_progress
+   where query_name = 'candles_1m' and recorded_at >= %(from)s
+     and recorded_at < %(to)s + interval '10 minutes'
+   => 0
+   -- diff rows (full outer join, every column, exact) => 0
+   REPLAY {"from": "2026-12-12T22:26:00Z", "to": "2026-12-12T22:30:00Z", "closed_until": "2026-12-12T22:30:00+00:00", "live_rows": 12, "replay_rows": 12, "diff_rows": 0, "dropped_by_watermark": 0}
+    Container realtime-market-pipeline-kafka-1  Running
+    Container realtime-market-pipeline-seaweedfs-1  Running
+    Container realtime-market-pipeline-timescaledb-1  Running
+    Container realtime-market-pipeline-seaweedfs-1  Waiting
+    Container realtime-market-pipeline-kafka-1  Waiting
+    Container realtime-market-pipeline-kafka-1  Healthy
+    Container realtime-market-pipeline-kafka-init-1  Starting
+    Container realtime-market-pipeline-seaweedfs-1  Healthy
+    Container realtime-market-pipeline-seaweedfs-init-1  Starting
+    Container realtime-market-pipeline-seaweedfs-init-1  Started
+    Container realtime-market-pipeline-kafka-init-1  Started
+   WARNING: Using incubator modules: jdk.incubator.vector
+   Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+   Setting default log level to "WARN".
+   To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+   26/12/12 22:33:14 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+   SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder".
+   SLF4J: Defaulting to no-operation (NOP) logger implementation
+   SLF4J: See http://www.slf4j.org/codes.html#StaticLoggerBinder for further details.
+   26/12/12 22:34:12 WARN SparkStringUtils: Truncated the string representation of a plan since it was too large. This behavior can be adjusted by setting 'spark.sql.debug.maxToStringFields'.
+   (exit 0)
+   replay summary: {'from': '2026-12-12T22:26:00Z', 'to': '2026-12-12T22:30:00Z', 'closed_until': '2026-12-12T22:30:00+00:00', 'live_rows': 12, 'replay_rows': 12, 'diff_rows': 0, 'dropped_by_watermark': 0, 'exit': 0}
+PASS replay of the minutes around the broker restart [2026-12-12T22:26:00Z, 2026-12-12T22:30:00Z) equals candles_1m: 0 diff rows
+
+finished 2026-12-12T22:35:07Z
+RESULT T5 PASS 8/8

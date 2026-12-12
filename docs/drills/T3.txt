@@ -1,0 +1,62 @@
+# Drill T3: inject malformed messages
+started 2026-12-12T22:27:46Z
+
+== before  [2026-12-12T22:27:46Z]
+   market.trades.dlq end offsets: {0: 0}
+-- freshness: select extract(epoch from now() - max(updated_at))::float as age_s from candles_1m => 1.1 s
+
+== inject  [2026-12-12T22:27:47Z]
+$ C:\Users\leith\Desktop\Github-Projects\02-realtime-market-pipeline\.venv\Scripts\python.exe -m scripts.inject malformed --count 2
+   injected kind=invalid_json raw={"channel":"market_trades","events":[{"type":"update","trades":[{
+   injected kind=non_positive_price raw={"channel": "market_trades", "timestamp": "2026-12-12T22:27:48.550532Z", "sequence_num": 0, "events": [{"type": "update"
+   injected kind=unknown_product raw={"channel": "market_trades", "timestamp": "2026-12-12T22:27:48.550532Z", "sequence_num": 0, "events": [{"type": "update"
+   injected kind=missing_field raw={"channel": "market_trades", "timestamp": "2026-12-12T22:27:48.550532Z", "sequence_num": 0, "events": [{"type": "update"
+   injected kind=invalid_json raw={"channel":"market_trades","events":[{"type":"update","trades":[{
+   injected kind=non_positive_price raw={"channel": "market_trades", "timestamp": "2026-12-12T22:27:48.554608Z", "sequence_num": 0, "events": [{"type": "update"
+   injected kind=unknown_product raw={"channel": "market_trades", "timestamp": "2026-12-12T22:27:48.554608Z", "sequence_num": 0, "events": [{"type": "update"
+   injected kind=missing_field raw={"channel": "market_trades", "timestamp": "2026-12-12T22:27:48.554608Z", "sequence_num": 0, "events": [{"type": "update"
+   malformed sent=8 routed_to_dlq=8 produced_as_trades=0 delivered_failed=0 unflushed=0
+   event=dlq reason=invalid_json: Expecting property name enclosed in double quotes: line 1 column 66 (char 65)
+   event=dlq reason=schema_violation: price: '-1' fails pattern
+   event=dlq reason=unknown_product: product_id 'DRILL-USD' not in PRODUCTS
+   event=dlq reason=missing_field: 'size' is a required property
+   event=dlq reason=invalid_json: Expecting property name enclosed in double quotes: line 1 column 66 (char 65)
+   event=dlq reason=schema_violation: price: '-1' fails pattern
+   event=dlq reason=unknown_product: product_id 'DRILL-USD' not in PRODUCTS
+   event=dlq reason=missing_field: 'size' is a required property
+   (exit 0)
+PASS inject script delivered every malformed message to the DLQ
+
+== after  [2026-12-12T22:27:49Z]
+   market.trades.dlq end offsets: {0: 8} (+8)
+   dlq p0@0 headers={'error_reason': 'invalid_json: Expecting property name enclosed in double quotes: line 1 column 66 (char 65)', 'error_code': 'invalid_json', 'source': 'inject'} value=b'{"channel":"market_trades","events":[{"type":"update","trades":[{'
+   dlq p0@1 headers={'error_reason': "schema_violation: price: '-1' fails pattern", 'error_code': 'schema_violation', 'source': 'inject'} value=b'{"product_id":"BTC-USD","trade_id":"1","price":"-1","size":"0.1","time":"2026-12-12T22:27:48.550532Z'
+   dlq p0@2 headers={'error_reason': "unknown_product: product_id 'DRILL-USD' not in PRODUCTS", 'error_code': 'unknown_product', 'source': 'inject'} value=b'{"product_id":"DRILL-USD","trade_id":"1","price":"100.5","size":"0.1","time":"2026-12-12T22:27:48.55'
+   dlq p0@3 headers={'error_reason': "missing_field: 'size' is a required property", 'error_code': 'missing_field', 'source': 'inject'} value=b'{"product_id":"BTC-USD","trade_id":"1","price":"100.5","time":"2026-12-12T22:27:48.550532Z","side":"'
+   dlq p0@4 headers={'error_reason': 'invalid_json: Expecting property name enclosed in double quotes: line 1 column 66 (char 65)', 'error_code': 'invalid_json', 'source': 'inject'} value=b'{"channel":"market_trades","events":[{"type":"update","trades":[{'
+   dlq p0@5 headers={'error_reason': "schema_violation: price: '-1' fails pattern", 'error_code': 'schema_violation', 'source': 'inject'} value=b'{"product_id":"BTC-USD","trade_id":"1","price":"-1","size":"0.1","time":"2026-12-12T22:27:48.554608Z'
+   dlq p0@6 headers={'error_reason': "unknown_product: product_id 'DRILL-USD' not in PRODUCTS", 'error_code': 'unknown_product', 'source': 'inject'} value=b'{"product_id":"DRILL-USD","trade_id":"1","price":"100.5","size":"0.1","time":"2026-12-12T22:27:48.55'
+   dlq p0@7 headers={'error_reason': "missing_field: 'size' is a required property", 'error_code': 'missing_field', 'source': 'inject'} value=b'{"product_id":"BTC-USD","trade_id":"1","price":"100.5","time":"2026-12-12T22:27:48.554608Z","side":"'
+PASS 8 new DLQ messages
+PASS every DLQ message has an error_reason header
+-- freshness: select extract(epoch from now() - max(updated_at))::float as age_s from candles_1m => 3.1 s
+PASS candles keep updating (newest upsert < 15 s old)
+$ docker compose ps --format {{.Service}} {{.State}} {{.Status}} producer spark-bronze spark-candles
+   producer running Up 2 hours (healthy)
+   spark-bronze running Up 2 hours (healthy)
+   spark-candles running Up 10 minutes (healthy)
+   (exit 0)
+PASS producer and both Spark jobs still running
+-- after: duplicate candles (must be 0 rows)
+select product_id, bucket_start, count(*) from candles_1m
+group by 1,2 having count(*) > 1
+=> 0 rows
+-- after: candle invariants (must be 0 rows)
+select product_id, bucket_start from candles_1m
+where not (low <= least(open, close)
+  and greatest(open, close) <= high and low <= vwap and vwap <= high and volume > 0)
+=> 0 rows
+PASS 0 duplicate candles and 0 invariant violations
+
+finished 2026-12-12T22:28:10Z
+RESULT T3 PASS 6/6

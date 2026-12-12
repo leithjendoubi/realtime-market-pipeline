@@ -1,0 +1,147 @@
+# Drill T1: kill the candles job mid-batch, restart it
+started 2026-12-12T22:15:27Z
+
+== before  [2026-12-12T22:15:27Z]
+-- before: duplicate candles (must be 0 rows)
+select product_id, bucket_start, count(*) from candles_1m
+group by 1,2 having count(*) > 1
+=> 0 rows
+-- before: candle invariants (must be 0 rows)
+select product_id, bucket_start from candles_1m
+where not (low <= least(open, close)
+  and greatest(open, close) <= high and low <= vwap and vwap <= high and volume > 0)
+=> 0 rows
+-- stream progress
+select recorded_at, query_name, run_id, batch_id, input_rows,
+       max_offsets_behind_latest as lag, rows_dropped_by_watermark as dropped
+from ops.stream_progress
+where recorded_at >= %(since)s and query_name = any(%(queries)s)
+order by recorded_at
+   params: {since=2026-12-12T22:14:57.429624+00:00, queries=['candles_1m']}
+=> 5 rows
+   {recorded_at=2026-12-12T22:15:00.001000+00:00, query_name=candles_1m, run_id=e7f627da-1e71-4edb-b3ab-e0ba958b3d4d, batch_id=1788, input_rows=59, lag=0, dropped=0}
+   {recorded_at=2026-12-12T22:15:05Z, query_name=candles_1m, run_id=e7f627da-1e71-4edb-b3ab-e0ba958b3d4d, batch_id=1789, input_rows=53, lag=0, dropped=0}
+   {recorded_at=2026-12-12T22:15:10Z, query_name=candles_1m, run_id=e7f627da-1e71-4edb-b3ab-e0ba958b3d4d, batch_id=1790, input_rows=28, lag=0, dropped=0}
+   {recorded_at=2026-12-12T22:15:15Z, query_name=candles_1m, run_id=e7f627da-1e71-4edb-b3ab-e0ba958b3d4d, batch_id=1791, input_rows=35, lag=0, dropped=0}
+   {recorded_at=2026-12-12T22:15:20.001000+00:00, query_name=candles_1m, run_id=e7f627da-1e71-4edb-b3ab-e0ba958b3d4d, batch_id=1792, input_rows=55, lag=0, dropped=0}
+
+== kill spark-candles while a micro-batch is running  [2026-12-12T22:15:27Z]
+   waited 3s for: a running Spark job on http://localhost:4041 (= a micro-batch in flight)
+   running Spark job ids at kill time: [1347]
+$ docker compose kill spark-candles
+    Container realtime-market-pipeline-spark-candles-1  Killing
+    Container realtime-market-pipeline-spark-candles-1  Killed
+   (exit 0)
+PASS killed while a Spark job (micro-batch) was running
+$ docker compose ps -a spark-candles
+   NAME                                       IMAGE                                COMMAND                  SERVICE         CREATED       STATUS                                PORTS
+   realtime-market-pipeline-spark-candles-1   realtime-market-pipeline/spark:dev   "python -m streaming…"   spark-candles   2 hours ago   Exited (137) Less than a second ago
+   (exit 0)
+   stream down for 30 s while trades keep arriving in Kafka
+
+== restart  [2026-12-12T22:16:02Z]
+$ docker compose start spark-candles
+    Container realtime-market-pipeline-seaweedfs-1  Waiting
+    Container realtime-market-pipeline-kafka-1  Waiting
+    Container realtime-market-pipeline-kafka-1  Healthy
+    Container realtime-market-pipeline-kafka-init-1  Starting
+    Container realtime-market-pipeline-seaweedfs-1  Healthy
+    Container realtime-market-pipeline-seaweedfs-init-1  Starting
+    Container realtime-market-pipeline-kafka-init-1  Started
+    Container realtime-market-pipeline-seaweedfs-init-1  Started
+    Container realtime-market-pipeline-timescaledb-1  Waiting
+    Container realtime-market-pipeline-kafka-init-1  Waiting
+    Container realtime-market-pipeline-seaweedfs-init-1  Waiting
+    Container realtime-market-pipeline-timescaledb-1  Healthy
+    Container realtime-market-pipeline-seaweedfs-init-1  Exited
+    Container realtime-market-pipeline-kafka-init-1  Exited
+    Container realtime-market-pipeline-spark-candles-1  Starting
+    Container realtime-market-pipeline-spark-candles-1  Started
+   (exit 0)
+   waited 182s for: both queries report lag (maxOffsetsBehindLatest) = 0 in a batch after 2026-12-12T22:16:02Z
+   bronze_ingest: newest progress 2026-12-12T22:19:15Z lag=0
+   candles_1m: newest progress 2026-12-12T22:19:01Z lag=0
+PASS restarted query caught up (lag 0)
+-- stream progress
+select recorded_at, query_name, run_id, batch_id, input_rows,
+       max_offsets_behind_latest as lag, rows_dropped_by_watermark as dropped
+from ops.stream_progress
+where recorded_at >= %(since)s and query_name = any(%(queries)s)
+order by recorded_at
+   params: {since=2026-12-12T22:15:10.809500+00:00, queries=['candles_1m']}
+=> 5 rows
+   {recorded_at=2026-12-12T22:15:15Z, query_name=candles_1m, run_id=e7f627da-1e71-4edb-b3ab-e0ba958b3d4d, batch_id=1791, input_rows=35, lag=0, dropped=0}
+   {recorded_at=2026-12-12T22:15:20.001000+00:00, query_name=candles_1m, run_id=e7f627da-1e71-4edb-b3ab-e0ba958b3d4d, batch_id=1792, input_rows=55, lag=0, dropped=0}
+   {recorded_at=2026-12-12T22:15:25Z, query_name=candles_1m, run_id=e7f627da-1e71-4edb-b3ab-e0ba958b3d4d, batch_id=1793, input_rows=54, lag=0, dropped=0}
+   {recorded_at=2026-12-12T22:19:01.498000+00:00, query_name=candles_1m, run_id=6db79811-127c-45db-afaa-b741bed9ad4c, batch_id=1795, input_rows=2107, lag=0, dropped=0}
+   {recorded_at=2026-12-12T22:19:26.101000+00:00, query_name=candles_1m, run_id=6db79811-127c-45db-afaa-b741bed9ad4c, batch_id=1796, input_rows=123, lag=0, dropped=0}
+   run ids: ['e7f627da-1e71-4edb-b3ab-e0ba958b3d4d', '6db79811-127c-45db-afaa-b741bed9ad4c']
+   last batch before kill: 1793; first batch after restart: 1795
+PASS new run resumed from the checkpoint (batch ids continue, no restart from 0)
+
+== after  [2026-12-12T22:19:34Z]
+-- after: duplicate candles (must be 0 rows)
+select product_id, bucket_start, count(*) from candles_1m
+group by 1,2 having count(*) > 1
+=> 0 rows
+-- after: candle invariants (must be 0 rows)
+select product_id, bucket_start from candles_1m
+where not (low <= least(open, close)
+  and greatest(open, close) <= high and low <= vwap and vwap <= high and volume > 0)
+=> 0 rows
+PASS 0 duplicate candles
+PASS 0 invariant violations
+-- missing minutes per product (quiet minutes are gaps, never zero-filled)
+select p.product_id, m as missing_minute
+from unnest(%(products)s::text[]) p(product_id)
+cross join generate_series(%(from)s::timestamptz, %(to)s::timestamptz - interval '1 minute',
+                           interval '1 minute') m
+where not exists (select 1 from candles_1m c
+                  where c.product_id = p.product_id and c.bucket_start = m)
+order by 1, 2
+   params: {products=['BTC-USD', 'ETH-USD', 'SOL-USD'], from=2026-12-12T22:13:00Z, to=2026-12-12T22:18:00Z}
+=> 0 rows
+PASS 0 missing minutes for BTC-USD around the kill
+   waiting 55s until 2026-12-12T22:18:00Z is closed in candles_1m and in bronze
+$ docker compose --profile tools run --rm spark-tools python -m streaming.jobs.replay_batch --from 2026-12-12T22:13:00Z --to 2026-12-12T22:18:00Z
+   live max(last_event_time)=2026-12-12 22:22:49.172563+00:00 bronze max(event_time)=2026-12-12 22:21:44.381374+00:00
+   range [2026-12-12T22:13:00+00:00, 2026-12-12T22:18:00+00:00) closed up to 2026-12-12T22:18:00+00:00
+   -- live candles
+   select product_id, bucket_start, open, high, low, close, volume, vwap, trade_count, last_event_time, last_ingest_time from candles_1m
+   where bucket_start >= %(from)s and bucket_start + interval '1 minute' <= %(cutoff)s
+   order by product_id, bucket_start
+   => 15 rows
+   -- replayed candles (bronze, dedupe on product_id+trade_id) => 15 rows
+   -- rows dropped by watermark around the range
+   select coalesce(sum(rows_dropped_by_watermark), 0) from ops.stream_progress
+   where query_name = 'candles_1m' and recorded_at >= %(from)s
+     and recorded_at < %(to)s + interval '10 minutes'
+   => 0
+   -- diff rows (full outer join, every column, exact) => 0
+   REPLAY {"from": "2026-12-12T22:13:00Z", "to": "2026-12-12T22:18:00Z", "closed_until": "2026-12-12T22:18:00+00:00", "live_rows": 15, "replay_rows": 15, "diff_rows": 0, "dropped_by_watermark": 0}
+    Container realtime-market-pipeline-kafka-1  Running
+    Container realtime-market-pipeline-seaweedfs-1  Running
+    Container realtime-market-pipeline-timescaledb-1  Running
+    Container realtime-market-pipeline-seaweedfs-1  Waiting
+    Container realtime-market-pipeline-kafka-1  Waiting
+    Container realtime-market-pipeline-seaweedfs-1  Healthy
+    Container realtime-market-pipeline-kafka-1  Healthy
+    Container realtime-market-pipeline-seaweedfs-init-1  Starting
+    Container realtime-market-pipeline-kafka-init-1  Starting
+    Container realtime-market-pipeline-seaweedfs-init-1  Started
+    Container realtime-market-pipeline-kafka-init-1  Started
+   WARNING: Using incubator modules: jdk.incubator.vector
+   Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+   Setting default log level to "WARN".
+   To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+   26/12/12 22:21:14 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+   SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder".
+   SLF4J: Defaulting to no-operation (NOP) logger implementation
+   SLF4J: See http://www.slf4j.org/codes.html#StaticLoggerBinder for further details.
+   26/12/12 22:22:06 WARN SparkStringUtils: Truncated the string representation of a plan since it was too large. This behavior can be adjusted by setting 'spark.sql.debug.maxToStringFields'.
+   (exit 0)
+   replay summary: {'from': '2026-12-12T22:13:00Z', 'to': '2026-12-12T22:18:00Z', 'closed_until': '2026-12-12T22:18:00+00:00', 'live_rows': 15, 'replay_rows': 15, 'diff_rows': 0, 'dropped_by_watermark': 0, 'exit': 0}
+PASS replay of the minutes around the kill [2026-12-12T22:13:00Z, 2026-12-12T22:18:00Z) equals candles_1m: 0 diff rows
+
+finished 2026-12-12T22:23:03Z
+RESULT T1 PASS 7/7

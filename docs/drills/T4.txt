@@ -1,0 +1,84 @@
+# Drill T4: inject events 20 s and 5 min late
+started 2026-12-12T22:35:08Z
+
+== before  [2026-12-12T22:35:08Z]
+-- rows dropped by watermark so far
+select coalesce(sum(rows_dropped_by_watermark), 0) as dropped
+from ops.stream_progress where query_name = 'candles_1m' and recorded_at >= %(since)s
+   params: {since=2026-12-11T22:35:03.720306+00:00}
+=> 1 rows
+   {dropped=0}
+
+== inject  [2026-12-12T22:35:08Z]
+$ C:\Users\leith\Desktop\Github-Projects\02-realtime-market-pipeline\.venv\Scripts\python.exe -m scripts.inject late --delay 20 --delay 300 --product BTC-USD
+   late delay_s=20 event={"schema_version": 1, "trade_id": "drill-1797114910-20s-65a3a5", "product_id": "BTC-USD", "price": "48083.34", "size": "0.00000001", "side": "BUY", "event_time": "2026-12-12T22:34:50.085462Z", "ingest_time": "2026-12-12T22:35:10.085462Z"}
+   late delay_s=300 event={"schema_version": 1, "trade_id": "drill-1797114910-300s-663966", "product_id": "BTC-USD", "price": "48083.34", "size": "0.00000001", "side": "BUY", "event_time": "2026-12-12T22:30:10.085462Z", "ingest_time": "2026-12-12T22:35:10.085462Z"}
+   late sent=2 delivered=2 failed=0 unflushed=0
+   %4|1797114910.641|GETPID|market-producer#producer-2| [thrd:main]: Failed to acquire idempotence PID from broker localhost:29092/1: Broker: Coordinator load in progress: retrying
+   (exit 0)
+PASS both late events delivered to market.trades.v1
+
+== dropped-rows metric  [2026-12-12T22:35:11Z]
+   waited 15s for: a candles_1m progress row with rows_dropped_by_watermark > 0 after the injection
+-- stream progress
+select recorded_at, query_name, run_id, batch_id, input_rows,
+       max_offsets_behind_latest as lag, rows_dropped_by_watermark as dropped
+from ops.stream_progress
+where recorded_at >= %(since)s and query_name = any(%(queries)s)
+order by recorded_at
+   params: {since=2026-12-12T22:35:03.720306+00:00, queries=['candles_1m']}
+=> 3 rows
+   {recorded_at=2026-12-12T22:35:05Z, query_name=candles_1m, run_id=6db79811-127c-45db-afaa-b741bed9ad4c, batch_id=1959, input_rows=77, lag=0, dropped=0}
+   {recorded_at=2026-12-12T22:35:10.002000+00:00, query_name=candles_1m, run_id=6db79811-127c-45db-afaa-b741bed9ad4c, batch_id=1960, input_rows=32, lag=0, dropped=0}
+   {recorded_at=2026-12-12T22:35:15.001000+00:00, query_name=candles_1m, run_id=6db79811-127c-45db-afaa-b741bed9ad4c, batch_id=1961, input_rows=35, lag=0, dropped=1}
+PASS numRowsDroppedByWatermark counted the 5-min-late event (since injection: 1; total before: 0)
+
+== replay: which late event made it into the live candle  [2026-12-12T22:35:26Z]
+   waiting 123s until 2026-12-12T22:35:00Z is closed live and in bronze
+$ docker compose --profile tools run --rm spark-tools python -m streaming.jobs.replay_batch --from 2026-12-12T22:30:00Z --to 2026-12-12T22:35:00Z
+   live max(last_event_time)=2026-12-12 22:39:39.378319+00:00 bronze max(event_time)=2026-12-12 22:38:44.530655+00:00
+   range [2026-12-12T22:30:00+00:00, 2026-12-12T22:35:00+00:00) closed up to 2026-12-12T22:35:00+00:00
+   -- live candles
+   select product_id, bucket_start, open, high, low, close, volume, vwap, trade_count, last_event_time, last_ingest_time from candles_1m
+   where bucket_start >= %(from)s and bucket_start + interval '1 minute' <= %(cutoff)s
+   order by product_id, bucket_start
+   => 15 rows
+   -- replayed candles (bronze, dedupe on product_id+trade_id) => 15 rows
+   -- rows dropped by watermark around the range
+   select coalesce(sum(rows_dropped_by_watermark), 0) from ops.stream_progress
+   where query_name = 'candles_1m' and recorded_at >= %(from)s
+     and recorded_at < %(to)s + interval '10 minutes'
+   => 1
+   -- diff rows (full outer join, every column, exact) => 1
+   DIFF {"product_id": "BTC-USD", "bucket_start": "2026-12-12T22:30:00Z", "side": "both", "columns": {"low": ["48083.3400000000", "48112.7800000000"], "volume": ["3.7153940000", "3.7153939900"], "vwap": ["48122.1869951068", "48122.1869952113"], "trade_count": [553, 552], "last_ingest_time": [1797114910085462, 1797114660474523]}}
+   REPLAY {"from": "2026-12-12T22:30:00Z", "to": "2026-12-12T22:35:00Z", "closed_until": "2026-12-12T22:35:00+00:00", "live_rows": 15, "replay_rows": 15, "diff_rows": 1, "dropped_by_watermark": 1}
+    Container realtime-market-pipeline-timescaledb-1  Running
+    Container realtime-market-pipeline-seaweedfs-1  Running
+    Container realtime-market-pipeline-kafka-1  Running
+    Container realtime-market-pipeline-seaweedfs-1  Waiting
+    Container realtime-market-pipeline-kafka-1  Waiting
+    Container realtime-market-pipeline-seaweedfs-1  Healthy
+    Container realtime-market-pipeline-kafka-1  Healthy
+    Container realtime-market-pipeline-seaweedfs-init-1  Starting
+    Container realtime-market-pipeline-kafka-init-1  Starting
+    Container realtime-market-pipeline-seaweedfs-init-1  Started
+    Container realtime-market-pipeline-kafka-init-1  Started
+   WARNING: Using incubator modules: jdk.incubator.vector
+   Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+   Setting default log level to "WARN".
+   To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+   26/12/12 22:38:11 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+   SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder".
+   SLF4J: Defaulting to no-operation (NOP) logger implementation
+   SLF4J: See http://www.slf4j.org/codes.html#StaticLoggerBinder for further details.
+   26/12/12 22:39:00 WARN SparkStringUtils: Truncated the string representation of a plan since it was too large. This behavior can be adjusted by setting 'spark.sql.debug.maxToStringFields'.
+   (exit 1)
+   replay summary: {'from': '2026-12-12T22:30:00Z', 'to': '2026-12-12T22:35:00Z', 'closed_until': '2026-12-12T22:35:00+00:00', 'live_rows': 15, 'replay_rows': 15, 'diff_rows': 1, 'dropped_by_watermark': 1, 'exit': 1}
+   diff for the 5-min-late minute 2026-12-12T22:30:00Z: [{'product_id': 'BTC-USD', 'bucket_start': '2026-12-12T22:30:00Z', 'side': 'both', 'columns': {'low': ['48083.3400000000', '48112.7800000000'], 'volume': ['3.7153940000', '3.7153939900'], 'vwap': ['48122.1869951068', '48122.1869952113'], 'trade_count': [553, 552], 'last_ingest_time': [1797114910085462, 1797114660474523]}}]
+   diff for the 20-s-late minute 2026-12-12T22:34:00Z: []
+PASS 20-s-late event is in the live candle 2026-12-12T22:34:00Z (replay == live)
+PASS 5-min-late event is NOT in the live candle 2026-12-12T22:30:00Z: replay (from bronze) differs by exactly that one trade (trade_count +1, volume +1E-8)
+   By design: bronze keeps every event, the live stream drops events older than its watermark, so a replay of this minute differs from candles_1m (see docs/drills.md).
+
+finished 2026-12-12T22:39:53Z
+RESULT T4 PASS 4/4

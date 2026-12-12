@@ -1,0 +1,35 @@
+# uv run python -m scripts.measure --from 2026-12-12T21:10:00Z --to 2026-12-12T22:10:00Z
+# Window = the T6 clean hour (no drills in it). Captured 2026-12-12T22:41:06.3713884Z
+
+-- latency (sql\queries\latency.sql, from=2026-12-12T21:10:00+00:00 to=2026-12-12T22:10:00+00:00)
+-- NFR-01 end-to-end latency (ADR-003): exchange trade time -> candle row visible in TimescaleDB.
+-- One sample per candle = its most recent upsert: updated_at - last_event_time.
+-- Window: candles whose minute starts in [from, to) (parameters; scripts/measure.py defaults to the last 60 min).
+select count(*)                                                                        as candles,
+       round(percentile_cont(0.50) within group (order by extract(epoch from updated_at - last_event_time))::numeric, 3) as p50_s,
+       round(percentile_cont(0.95) within group (order by extract(epoch from updated_at - last_event_time))::numeric, 3) as p95_s,
+       round(max(extract(epoch from updated_at - last_event_time))::numeric, 3)        as max_s,
+       min(bucket_start)                                                               as from_minute,
+       max(bucket_start)                                                               as to_minute
+from candles_1m
+where bucket_start >= %(from)s and bucket_start < %(to)s;
+=> {'candles': 180, 'p50_s': Decimal('5.869'), 'p95_s': Decimal('6.642'), 'max_s': Decimal('6.997'), 'from_minute': datetime.datetime(2026, 12, 12, 21, 10, tzinfo=datetime.timezone.utc), 'to_minute': datetime.datetime(2026, 12, 12, 22, 9, tzinfo=datetime.timezone.utc)}
+
+-- throughput from ops.stream_progress (from=2026-12-12T21:10:00+00:00 to=2026-12-12T22:10:00+00:00)
+select query_name,
+       count(*) as batches,
+       round(sum(input_rows)::numeric
+             / nullif(extract(epoch from max(recorded_at) - min(recorded_at)), 0), 1)
+         as events_per_s,
+       round(avg(batch_duration_ms)) as avg_batch_ms,
+       max(max_offsets_behind_latest) as max_lag
+from ops.stream_progress
+where recorded_at >= %(from)s and recorded_at < %(to)s
+group by 1 order by 1
+=> {'query_name': 'bronze_ingest', 'batches': 240, 'events_per_s': Decimal('11.2'), 'avg_batch_ms': Decimal('3728'), 'max_lag': 0}
+=> {'query_name': 'candles_1m', 'batches': 720, 'events_per_s': Decimal('11.1'), 'avg_batch_ms': Decimal('1240'), 'max_lag': 0}
+
+-- throughput into Kafka (PromQL, evaluated at to)
+sum(rate(kafka_topic_partition_current_offset{topic="market.trades.v1"}[60m]))
+=> 11.122913963919089 events/s
+MEASURE {"from": "2026-12-12T21:10:00+00:00", "to": "2026-12-12T22:10:00+00:00", "minutes": 60, "candles": 180, "latency_p50_s": 5.869, "latency_p95_s": 6.642, "kafka_events_per_s": 11.12, "spark_events_per_s": {"bronze_ingest": 11.2, "candles_1m": 11.1}}
