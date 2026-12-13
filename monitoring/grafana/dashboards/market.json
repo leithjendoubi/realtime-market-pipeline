@@ -51,9 +51,14 @@
             "drawStyle": "line",
             "showPoints": "never"
           },
-          "unit": "currencyUSD"
+          "unit": "prefix:$"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "volume" },
+            "properties": [{ "id": "unit", "value": "none" }]
+          }
+        ]
       },
       "options": {
         "mode": "candles+volume",
