@@ -1,5 +1,7 @@
 # realtime-market-pipeline
 
+[![ci](https://github.com/leithjendoubi/realtime-market-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/leithjendoubi/realtime-market-pipeline/actions/workflows/ci.yml)
+
 Live crypto trades from the Coinbase WebSocket → Kafka → Spark Structured Streaming → 1-minute
 candles, VWAP and alerts in TimescaleDB, with every raw event kept in Delta Lake for replay and the
 whole pipeline monitored in Grafana. It runs on a laptop with one command, and it was **killed on
