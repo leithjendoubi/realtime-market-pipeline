@@ -5,6 +5,9 @@ candles, VWAP and alerts in TimescaleDB, with every raw event kept in Delta Lake
 whole pipeline monitored in Grafana. It runs on a laptop with one command, and it was **killed on
 purpose six ways** to prove that it neither loses nor duplicates data ([drills](docs/drills.md)).
 
+![Real-time market dashboard](docs/img/market.png)
+![Pipeline health dashboard](docs/img/pipeline-health.png)
+
 ## Architecture
 
 ```mermaid
