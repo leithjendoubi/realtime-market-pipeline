@@ -115,5 +115,3 @@ Every component is pinned to an exact version, checked against its primary sourc
 - Trades older than the 30-s watermark are dropped live by design; replay includes them, so a replay
   of such minutes differs on purpose (drill T4).
 - Coinbase only; a feed outage longer than the 100-trade snapshot loses the trades in between.
-
-Learnings in my own words: [LEARNINGS.md](LEARNINGS.md).
