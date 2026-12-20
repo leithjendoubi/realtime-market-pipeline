@@ -1,37 +1,59 @@
-# realtime-market-pipeline
+<div align="center">
+
+<img src="docs/img/banner.svg" alt="realtime-market-pipeline: live crypto trades to 1-minute candles, VWAP and alerts" width="100%">
+
+<br>
 
 [![ci](https://github.com/leithjendoubi/realtime-market-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/leithjendoubi/realtime-market-pipeline/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![PySpark 4.1.1](https://img.shields.io/badge/PySpark-4.1.1-E25A1C?logo=apachespark&logoColor=white)
+![Kafka 4.3.1](https://img.shields.io/badge/Kafka-4.3.1%20KRaft-231F20?logo=apachekafka&logoColor=white)
+![Delta Lake 4.3.1](https://img.shields.io/badge/Delta%20Lake-4.3.1-00ADD4)
+![TimescaleDB](https://img.shields.io/badge/TimescaleDB-2.32%20·%20pg17-FDB515?logo=timescale&logoColor=black)
+![Grafana 12.4](https://img.shields.io/badge/Grafana-12.4-F46800?logo=grafana&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-22c55e)](LICENSE)
 
-Live crypto trades from the Coinbase WebSocket → Kafka → Spark Structured Streaming → 1-minute
-candles, VWAP and alerts in TimescaleDB, with every raw event kept in Delta Lake for replay and the
-whole pipeline monitored in Grafana. It runs on a laptop with one command, and it was **killed on
-purpose six ways** to prove that it neither loses nor duplicates data ([drills](docs/drills.md)).
+**[Dashboards](#dashboards)** · **[Architecture](#architecture)** · **[Quick start](#quick-start)** · **[Failure drills](#failure-drills)** · **[Numbers](#measured-on-a-laptop)** · **[How it works](#how-it-works)**
 
-![Real-time market dashboard](docs/img/market.png)
-![Pipeline health dashboard](docs/img/pipeline-health.png)
+</div>
+
+Live trades from the **Coinbase WebSocket** flow through **Kafka** into two **Spark Structured Streaming**
+jobs. One keeps every raw event in **Delta Lake** for replay; the other builds **1-minute candles, VWAP
+and alerts** in **TimescaleDB**. **Grafana** shows the market and the health of the pipeline itself.
+The whole stack runs on one laptop in Docker, and it was **killed on purpose six ways** to prove that it
+neither loses nor duplicates data.
+
+<img src="docs/img/key-numbers.svg" alt="p50 latency 5.9 s, 6/6 failure drills passed, 0 diff rows on replay, 3 commands from clone to dashboard" width="100%">
+
+## Dashboards
+
+**Real-time market**: 1-minute candles with VWAP, volume, alerts and a missing-minutes check, per pair.
+
+![Real-time market dashboard: BTC-USD candles with VWAP and alerts](docs/img/market.png)
+
+**Pipeline health**: lag, throughput per partition, batch duration, DLQ, rows dropped by the watermark,
+latency p50/p95 and producer reconnects.
+
+![Pipeline health dashboard: lag, throughput, batch duration, DLQ, latency](docs/img/pipeline-health.png)
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    ws["Coinbase WS<br/>market_trades"] --> p["Producer<br/>validate · dedupe<br/>idempotent, key=product_id"]
-    p --> t[("market.trades.v1<br/>3 partitions")]
-    p -.invalid.-> dlq[("market.trades.dlq")]
-    t --> b["Spark bronze_ingest"] --> d[("Delta on SeaweedFS (S3)")]
-    t --> c["Spark candles_1m<br/>watermark 30 s, 1-min windows"]
-    c -->|upsert, one txn/batch| ts[("TimescaleDB<br/>candles_1m · alerts · ops")]
-    c --> a[("market.alerts.v1")]
-    d --> r["replay_batch<br/>exact diff"] --> ts
-    ts --> g["Grafana"]
-    pr["Prometheus"] --> g
-```
+<img src="docs/img/architecture.svg" alt="Architecture: Coinbase → producer → Kafka → Spark bronze_ingest and candles_1m → Delta Lake and TimescaleDB → Grafana" width="100%">
 
-Full diagram, delivery guarantee per edge and the ADRs: [docs/architecture.md](docs/architecture.md).
+| Component | What it does |
+|---|---|
+| **Producer** | Validates against JSON Schema, drops re-sent `trade_id`s, and writes idempotently (`acks=all`, keyed by `product_id`). Bad input goes to a DLQ, never crashes it. |
+| **`bronze_ingest`** | Appends every raw event to Delta Lake on SeaweedFS (S3), partitioned by date. |
+| **`candles_1m`** | Event-time 1-minute windows, 30 s watermark, exact-decimal VWAP, upserted into TimescaleDB in one transaction per micro-batch, plus alert rules. |
+| **`replay_batch`** | Recomputes candles from bronze with the same `build_candles()` and diffs every column against the live table. |
+
+Mermaid source, delivery guarantee per edge and the ADRs: [docs/architecture.md](docs/architecture.md).
 
 ## Quick start
 
-Requirements: Docker Desktop (8 GB+ for the WSL2 VM), [uv](https://docs.astral.sh/uv/), GNU make,
-Python 3.12. Works under PowerShell/cmd and Git Bash.
+> **Needs** Docker Desktop (8 GB+ for the WSL2 VM), [uv](https://docs.astral.sh/uv/), GNU make and
+> Python 3.12. Works under PowerShell/cmd and Git Bash.
 
 ```bash
 git clone https://github.com/leithjendoubi/realtime-market-pipeline.git && cd realtime-market-pipeline
@@ -41,10 +63,19 @@ make producer    # Coinbase → Kafka
 make stream      # Spark: bronze_ingest + candles_1m
 ```
 
-Open Grafana at <http://localhost:3030> (admin / admin): dashboards **Real-time market** and
-**Pipeline health**. Other UIs: Prometheus `:9090`, Spark `:4040` (bronze) and `:4041` (candles),
-Kafka UI `:8090` after `make ui`. Spark never runs on the host; it runs in its own image
-([ADR-002](docs/decisions/ADR-002-local-runtime.md)).
+Then open **Grafana at <http://localhost:3030>** (admin / admin).
+
+<details>
+<summary><b>Other UIs, tests, drills and replay</b></summary>
+
+<br>
+
+| UI | Port |
+|---|---|
+| Grafana | `:3030` |
+| Prometheus | `:9090` |
+| Spark UI (bronze / candles) | `:4040` / `:4041` |
+| Kafka UI (after `make ui`) | `:8090` |
 
 ```bash
 make test-unit                     # host-only unit tests (CI)
@@ -53,60 +84,153 @@ make drill T=T1                    # one failure drill, evidence → docs/drills
 make replay FROM=2026-12-11T06:00:00Z TO=2026-12-11T07:00:00Z
 ```
 
-## How it works
+Spark never runs on the host; it runs in its own image ([ADR-002](docs/decisions/ADR-002-local-runtime.md)).
 
-- **Keys and ordering.** The Kafka key is `product_id`, so each product's trades stay in order on one
-  partition. murmur2 happens to put ETH-USD and SOL-USD on the same partition; nothing assumes one
-  product per partition ([ADR-001](docs/decisions/ADR-001-kafka-keys.md)).
-- **Dedupe in the producer.** After a reconnect Coinbase re-sends its last 100 trades per product.
-  The producer drops `trade_id`s it has already produced (bounded per-product cache, warmed from the
-  Kafka tail on start). Dedupe cannot live in the streaming query: a second stateful operator would
-  force append mode and hold every candle back until its window closes.
-- **Event time and watermark.** Windows use exchange time. Events up to 30 s late update their
-  candle; older ones are dropped and counted (`numRowsDroppedByWatermark` → `ops.stream_progress`).
-- **Exact decimals.** Prices and sizes are strings in JSON, `DECIMAL(38,10)` in Spark and `numeric` in
-  Postgres; VWAP is computed with bounded casts so it stays exact
-  ([ADR-006](docs/decisions/ADR-006-decimal-arithmetic.md)).
-- **Effectively-once.** Kafka → Spark is exactly-once through the checkpoint. Spark → TimescaleDB is
-  at-least-once, made idempotent by `INSERT … ON CONFLICT (product_id, bucket_start) DO UPDATE` in one
-  transaction per micro-batch. Alerts use `ON CONFLICT DO NOTHING RETURNING`, are published keyed by
-  their natural key, then committed ([ADR-004](docs/decisions/ADR-004-alert-rules.md)).
-- **Lag** is Spark's `maxOffsetsBehindLatest`, not consumer-group lag: Spark keeps offsets in its
-  checkpoint and never commits them to Kafka.
-- **Replay.** `replay_batch` recomputes candles from bronze with an exact dedupe on
-  `(product_id, trade_id)` and the same `build_candles()` function, then diffs every column against
-  the live table with no tolerance.
+</details>
 
 ## Failure drills
 
-Each drill is a script (`make drill T=T1`) that saves its evidence to [docs/drills/](docs/drills/).
-All six passed on 2026-12-12 ([docs/drills.md](docs/drills.md)):
+Each drill is a script (`make drill T=T1`) that breaks something on the live stack and saves its
+evidence to [docs/drills/](docs/drills/). **All six passed on 2026-12-12** ([full report](docs/drills.md)).
 
-| Drill | What was broken | Result |
-|---|---|---|
-| T1 | `kill` the candles job mid-batch | resumed from checkpoint; 0 duplicate candles, 0 missing minutes, replay = live |
-| T2 | producer frozen 2 min | reconnect logged with `gap_s=132.6`; lag back to 0 |
-| T3 | 8 malformed messages | all 8 in the DLQ with `error_reason`; candles kept updating |
-| T4 | events 20 s and 5 min late | 20 s counted; 5 min dropped and counted (`numRowsDroppedByWatermark` = 1) |
-| T5 | Kafka broker restart | 0 delivery failures; bronze 0 duplicate / 0 missing offsets; replay = live |
-| T6 | replay one clean hour from bronze | 0 diff rows over 180 candles, every column, no tolerance |
+| | Drill | What was broken | Result |
+|:-:|---|---|---|
+| ✅ | **T1** | `kill` the candles job mid-batch | resumed from checkpoint; 0 duplicate candles, 0 missing minutes, replay = live |
+| ✅ | **T2** | producer frozen 2 min | reconnect logged with `gap_s=132.6`; lag back to 0 |
+| ✅ | **T3** | 8 malformed messages | all 8 in the DLQ with `error_reason`; candles kept updating |
+| ✅ | **T4** | events 20 s and 5 min late | 20 s counted; 5 min dropped and counted (`numRowsDroppedByWatermark` = 1) |
+| ✅ | **T5** | Kafka broker restart | 0 delivery failures; bronze 0 duplicate / 0 missing offsets; replay = live |
+| ✅ | **T6** | replay one clean hour from bronze | 0 diff rows over 180 candles, every column, no tolerance |
 
 ## Measured on a laptop
 
-Over the clean hour 21:10–22:10 UTC on 2026-12-12 (3 pairs, no drills running;
-`make measure` with `--from/--to`, full output in [docs/measure.txt](docs/measure.txt)):
+Over the clean hour 21:10–22:10 UTC on 2026-12-12 (3 pairs, no drills running), from
+`make measure` ([full output](docs/measure.txt)):
 
-- **Latency**, exchange trade time → candle row in TimescaleDB, over 180 candles:
-  p50 **5.9 s**, p95 **6.6 s**.
-- **Throughput**: ~11.1 trades/s through Kafka and both Spark queries; max lag 0.
-  This is the live Coinbase rate for three pairs, not a load test.
+| Metric | Value | Notes |
+|---|---|---|
+| Latency p50 | **5.9 s** | exchange trade time → candle row in TimescaleDB, 180 candles |
+| Latency p95 | **6.6 s** | same window |
+| Throughput | **~11.1 trades/s** | through Kafka and both Spark queries |
+| Max lag | **0** | Spark `maxOffsetsBehindLatest` |
 
-## Versions
+The throughput is the live Coinbase rate for three pairs, not a load test.
 
-Every component is pinned to an exact version, checked against its primary source:
-[docs/versions.md](docs/versions.md) (PySpark 4.1.1, Delta 4.3.1, Kafka 4.3.1, TimescaleDB 2.32.2-pg17).
+## How it works
 
-## What would change in production
+<details>
+<summary><b>Keys and ordering</b>: one product's trades stay in order</summary>
+
+<br>
+
+The Kafka key is `product_id`, so each product's trades stay in order on one partition. murmur2 happens
+to put ETH-USD and SOL-USD on the same partition; nothing assumes one product per partition
+([ADR-001](docs/decisions/ADR-001-kafka-keys.md)).
+
+</details>
+
+<details>
+<summary><b>Dedupe in the producer</b>: and why not in Spark</summary>
+
+<br>
+
+After a reconnect Coinbase re-sends its last 100 trades per product. The producer drops `trade_id`s it
+has already produced (bounded per-product cache, warmed from the Kafka tail on start). Dedupe cannot
+live in the streaming query: a second stateful operator would force append mode and hold every candle
+back until its window closes.
+
+</details>
+
+<details>
+<summary><b>Event time and watermark</b>: late data is counted, not lost silently</summary>
+
+<br>
+
+Windows use exchange time. Events up to 30 s late update their candle; older ones are dropped and
+counted (`numRowsDroppedByWatermark` → `ops.stream_progress`).
+
+</details>
+
+<details>
+<summary><b>Exact decimals</b>: no floats anywhere near a price</summary>
+
+<br>
+
+Prices and sizes are strings in JSON, `DECIMAL(38,10)` in Spark and `numeric` in Postgres; VWAP is
+computed with bounded casts so it stays exact ([ADR-006](docs/decisions/ADR-006-decimal-arithmetic.md)).
+
+</details>
+
+<details>
+<summary><b>Effectively-once</b>: from Kafka to the database</summary>
+
+<br>
+
+Kafka → Spark is exactly-once through the checkpoint. Spark → TimescaleDB is at-least-once, made
+idempotent by `INSERT … ON CONFLICT (product_id, bucket_start) DO UPDATE` in one transaction per
+micro-batch. Alerts use `ON CONFLICT DO NOTHING RETURNING`, are published keyed by their natural key,
+then committed ([ADR-004](docs/decisions/ADR-004-alert-rules.md)).
+
+</details>
+
+<details>
+<summary><b>Lag</b>: why it is not consumer-group lag</summary>
+
+<br>
+
+Lag is Spark's `maxOffsetsBehindLatest`, not consumer-group lag: Spark keeps offsets in its checkpoint
+and never commits them to Kafka.
+
+</details>
+
+<details>
+<summary><b>Replay</b>: an exact, zero-tolerance check of the live table</summary>
+
+<br>
+
+`replay_batch` recomputes candles from bronze with an exact dedupe on `(product_id, trade_id)` and the
+same `build_candles()` function, then diffs every column against the live table with no tolerance.
+
+</details>
+
+## Tech stack
+
+Every component is pinned to an exact version, checked against its primary source
+([docs/versions.md](docs/versions.md)).
+
+| Layer | Tech |
+|---|---|
+| Source | Coinbase Advanced Trade WebSocket (`market_trades`, public) |
+| Producer | Python 3.12, confluent-kafka, websockets, jsonschema, prometheus-client |
+| Broker | Apache Kafka 4.3.1 (KRaft, single broker) |
+| Processing | PySpark 4.1.1 Structured Streaming, `local[2]` per job, Java 17 |
+| Lake | Delta Lake 4.3.1 on SeaweedFS (S3A) |
+| Serving | TimescaleDB 2.32.2 on PostgreSQL 17 |
+| Observability | Prometheus 3.16, kafka-exporter, Grafana 12.4 (provisioned dashboards) |
+| Tooling | uv, ruff, pytest, GNU make, Docker Compose, GitHub Actions |
+
+<details>
+<summary><b>Repository layout</b></summary>
+
+<br>
+
+```text
+producer/      Coinbase WS client, normalise + JSON Schema, dedupe, idempotent Kafka producer
+streaming/     Spark jobs (bronze_ingest, candles_1m, replay_batch) and shared lib
+sql/           TimescaleDB schema and the latency query
+monitoring/    Prometheus config, Grafana provisioning and dashboards
+scripts/       stack checks, measure, inject, failure drills (T1–T6)
+docker/        producer and Spark images, init scripts
+tests/         unit, Spark and integration tests + a recorded Coinbase fixture
+docs/          architecture, ADRs, drills evidence, measurements, versions
+```
+
+</details>
+
+<details>
+<summary><b>What would change in production</b></summary>
+
+<br>
 
 - A cluster (Kubernetes or a managed Spark) instead of `local[2]`, with more partitions and executors.
 - Avro/Protobuf with a schema registry instead of JSON Schema in the producer.
@@ -114,9 +238,20 @@ Every component is pinned to an exact version, checked against its primary sourc
 - A transactional or deduplicating alert consumer; the topic is at-least-once by design.
 - Alerting on lag, DLQ rate and seconds-since-last-trade, not just dashboards.
 
-## Limitations
+</details>
+
+<details>
+<summary><b>Limitations</b></summary>
+
+<br>
 
 - One broker on one machine: no replication, and memory is tight.
 - Trades older than the 30-s watermark are dropped live by design; replay includes them, so a replay
   of such minutes differs on purpose (drill T4).
 - Coinbase only; a feed outage longer than the 100-trade snapshot loses the trades in between.
+
+</details>
+
+## License
+
+[MIT](LICENSE) © 2026 Leith Jendoubi
