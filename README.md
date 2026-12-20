@@ -29,7 +29,7 @@ Requirements: Docker Desktop (8 GB+ for the WSL2 VM), [uv](https://docs.astral.s
 Python 3.12. Works under PowerShell/cmd and Git Bash.
 
 ```bash
-git clone <this repo> && cd realtime-market-pipeline
+git clone https://github.com/leithjendoubi/realtime-market-pipeline.git && cd realtime-market-pipeline
 cp .env.example .env
 make up          # Kafka (KRaft) + topics, SeaweedFS + bucket, TimescaleDB, Prometheus, Grafana
 make producer    # Coinbase → Kafka

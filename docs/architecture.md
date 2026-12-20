@@ -1,7 +1,6 @@
 # Architecture
 
-Source of the diagram used in the README. A PNG export (`docs/architecture.png`) is still
-to do; GitHub renders the Mermaid below directly.
+Source of the diagram used in the README.
 
 ```mermaid
 flowchart LR

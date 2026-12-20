@@ -389,51 +389,7 @@ The day-by-day deliverables are in §9.
 
 ---
 
-## §12 Showcase & interview prep
-
-### LinkedIn post (fill in with real results)
-```text
-I built realtime-market-pipeline: live crypto trades → Kafka → Spark Structured Streaming → 1-minute
-candles, VWAP and alerts.
-
-→ Idempotent producer keyed by product, dead-letter queue for bad messages
-→ Event-time windows with a watermark and dedupe on trade_id
-→ Raw events in Delta Lake for replay; idempotent upserts into TimescaleDB
-→ I killed it on purpose 6 ways and documented what happened (drills in the repo)
-
-Measured: p95 latency [X] s at [Y] events/s on a laptop.
-Repo: [link]
-
-#DataEngineering #ApacheKafka #ApacheSpark #Streaming
-```
-
-### Questions you should be able to answer
-- **Why is the Kafka key product_id? What does it guarantee, and what doesn't it guarantee?** Same key →
-  same partition → ordering per product. No global ordering across products, and one very hot key can
-  create a skewed partition.
-- **Event time vs processing time: which do your windows use, and why?** Event time (exchange time).
-  Results don't depend on network delays or restarts, which is what makes replay give identical candles.
-- **What does your 30-second watermark do?** It tells Spark how late data may arrive. Windows older than
-  max event time − 30 s are finalised, their state is freed, and later events are dropped and counted.
-- **Spark crashes in the middle of a batch. What happens?** On restart Spark reads offsets and state from
-  the checkpoint and re-runs the batch. The upsert on (product_id, bucket_start) makes the repeated write
-  harmless.
-- **Is your pipeline exactly-once?** Effectively-once results: Kafka → Spark is exactly-once via
-  checkpoints, Spark → TimescaleDB is at-least-once, made idempotent by upserts. True end-to-end
-  exactly-once would need transactional sinks.
-- **Consumer lag is growing. How do you even measure it, and what do you check?** Spark doesn't commit
-  offsets to Kafka, so read maxOffsetsBehindLatest from query progress. Then check batch duration vs
-  trigger interval, skewed partitions, sink latency and state size. Fixes: more partitions/cores,
-  maxOffsetsPerTrigger, sink tuning.
-- **Why isn't deduplication in your Spark query?** Chaining two stateful operators (dedupe → aggregation)
-  is only supported in append mode, which would delay every candle until its window closes. Duplicates come
-  from re-sent trades after reconnects, so the producer drops them, and the batch replay dedupes exactly.
-- **How would you scale this to 1,000 pairs?** More partitions and executors, a cluster instead of local
-  mode, a columnar real-time store (e.g. ClickHouse) for serving, and schema registry with Avro/Protobuf.
-
----
-
-## §13 References
+## §12 References
 
 | Resource | Use it for |
 |---|---|
