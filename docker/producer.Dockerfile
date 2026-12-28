@@ -19,6 +19,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY common ./common
 COPY producer ./producer
+COPY treasury ./treasury
 COPY scripts/__init__.py scripts/inject.py ./scripts/
 
 RUN useradd --system --uid 10001 producer

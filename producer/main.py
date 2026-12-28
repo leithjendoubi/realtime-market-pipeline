@@ -10,15 +10,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime as dt
 import logging
 import signal
-import sys
-import time
 
 from prometheus_client import Gauge, start_http_server
 
+from common.logs import configure_logging
 from common.settings import Settings, load_settings
 from producer.dedupe import RecentIds
+from producer.gaps import GapPublisher
 from producer.kafka_producer import DLQ, PRODUCED, TradePublisher, make_confluent_sink
 from producer.normalise import (
     BAD_EVENT_TIME,
@@ -42,17 +43,6 @@ SECONDS_SINCE_LAST_TRADE = Gauge(
 WARMUP_IDS = Gauge("producer_dedupe_warmup_ids", "Trade ids loaded from Kafka at start-up")
 
 
-def configure_logging() -> None:
-    """key=value logs with UTC timestamps."""
-    logging.Formatter.converter = time.gmtime
-    logging.basicConfig(
-        level=logging.INFO,
-        stream=sys.stdout,
-        format="ts=%(asctime)s.%(msecs)03dZ level=%(levelname)s logger=%(name)s %(message)s",
-        datefmt="%Y-%m-%dT%H:%M:%S",
-    )
-
-
 def init_metric_labels(s: Settings) -> None:
     """Expose zero-valued series up front so dashboards show 0, not 'no data'."""
     for p in s.products:
@@ -70,7 +60,12 @@ def init_metric_labels(s: Settings) -> None:
         DLQ.labels(reason)
 
 
-async def run(s: Settings, pipeline: Pipeline) -> None:
+async def run(
+    s: Settings,
+    pipeline: Pipeline,
+    gaps: GapPublisher,
+    restart_from: dt.datetime | None = None,
+) -> None:
     loop = asyncio.get_running_loop()
     stop = asyncio.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -83,6 +78,8 @@ async def run(s: Settings, pipeline: Pipeline) -> None:
         pipeline.handle,
         stale_after_s=s.ws_stale_after_s,
         backoff=Backoff(s.backoff_base_s, s.backoff_max_s),
+        on_gap=gaps.publish,
+        restart_from=restart_from,
     )
 
     async def poll_loop() -> None:  # serve delivery callbacks even when the feed is quiet
@@ -116,23 +113,32 @@ def main() -> None:
     init_metric_labels(s)
 
     recent = RecentIds(s.dedupe_cache_size)
+    restart_from: dt.datetime | None = None
     try:
         warmed = warm_from_kafka(
             s.kafka_bootstrap_servers, s.topic_trades, recent, s.dedupe_warmup_records
         )
-        WARMUP_IDS.set(warmed)
-        log.info("event=dedupe_warmup ids=%d per_partition=%d", warmed, s.dedupe_warmup_records)
+        restart_from = warmed.newest_ingest
+        WARMUP_IDS.set(warmed.ids)
+        log.info(
+            "event=dedupe_warmup ids=%d per_partition=%d newest_ingest=%s",
+            warmed.ids,
+            s.dedupe_warmup_records,
+            warmed.newest_ingest,
+        )
+        if warmed.gap_unknown:
+            log.error("event=gap_unknown reason=no_usable_ingest_time")
     except Exception as exc:  # start anyway; duplicates are then possible for one snapshot
         log.error("event=dedupe_warmup_failed error=%s", exc)
+        log.error("event=gap_unknown reason=warmup_failed")
 
-    publisher = TradePublisher(
-        make_confluent_sink(s.kafka_bootstrap_servers), s.topic_trades, s.topic_dlq
-    )
+    sink = make_confluent_sink(s.kafka_bootstrap_servers)
+    publisher = TradePublisher(sink, s.topic_trades, s.topic_dlq)
     pipeline = Pipeline(build_validator(s.products), publisher, recent)
     SECONDS_SINCE_LAST_TRADE.set_function(pipeline.seconds_since_last_trade)
 
     try:
-        asyncio.run(run(s, pipeline))
+        asyncio.run(run(s, pipeline, GapPublisher(sink, s.topic_feed_gaps), restart_from))
     except KeyboardInterrupt:
         pass
     finally:
