@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/realtime-market-pipeline/schemas/feed_gap_v1.json",
+  "title": "FeedGap v1",
+  "$comment": "Kafka message value on market.feed_gaps.v1 (spec §13): a period without a market feed. It applies to all products.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "started_at", "ended_at", "gap_s", "cause"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "started_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$",
+      "$comment": "Last moment the feed was known to work, UTC."
+    },
+    "ended_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$",
+      "$comment": "First message after the gap, UTC."
+    },
+    "gap_s": { "type": "number", "exclusiveMinimum": 0 },
+    "cause": { "enum": ["reconnect", "restart"] }
+  }
+}

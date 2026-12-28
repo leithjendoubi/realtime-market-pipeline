@@ -2,6 +2,7 @@
 
 > The plan this project was built from (v1.1, November 2026), cited in the code as "spec §N".
 > It describes what was intended; what was measured is in the README and in [drills.md](drills.md).
+> §13 was added in December 2026 for version 2 and is not in the original PDF.
 
 **Event streaming · stateful stream processing · lakehouse · observability.**
 Streaming live crypto trades through Kafka and Spark Structured Streaming into 1-minute candles, VWAP and
@@ -398,3 +399,63 @@ The day-by-day deliverables are in §9.
 
 Endpoints and channel names were checked against Coinbase's documentation in November 2026. Confirm them
 again with a recorded sample on Day 1.
+
+---
+
+## §13 Version 2: sale price check
+
+*Added in December 2026. This section is not in the original PDF.*
+
+**Question:** When we sell crypto, did our broker give us a fair price, and how much did we lose when it
+didn't?
+
+**Story:** Acme Payments GmbH receives crypto from customers and sells it for USD through a broker many
+times a day. Each sale is compared with the market VWAP of the same minute (`candles_1m.vwap`) and gets a
+verdict: `fair`, `bad_price`, or `unverifiable` when the market data for that minute is missing or
+incomplete. A sale without a verdict yet is *pending*, which is computed and never stored.
+
+**What is real:** the market prices are real Coinbase trades. The company, the broker and every sale are
+**synthetic**.
+
+**Out of scope:** other exchanges, broker fees, buy orders, FX conversion, price prediction, machine
+learning, a web UI, cloud deployment.
+
+### Requirements
+
+| ID | Requirement |
+|---|---|
+| FR-11 | Generate synthetic sales at the latest real market price minus a small spread, label them `synthetic`, and plant a configurable share of clearly bad ones. Record which ones in an answer key that the checker never reads. |
+| FR-12 | Validate every sale against Sale v1; send invalid sales, and a repeated `sale_id` with different content, to `treasury.sales.dlq` with an `error_reason` header. |
+| FR-13 | Publish every period without a market feed (reconnect, restart) to `market.feed_gaps.v1` before the trades that follow it. |
+| FR-14 | Judge a sale only when its minute is final (ADR-004), with the rule of ADR-008. Refuse to judge (`unverifiable`) on a feed gap, a missing candle or a thin market. |
+| FR-15 | Store exactly one verdict per sale with the market values and the limit it used; never change it. |
+| FR-16 | Publish every `bad_price` verdict to `treasury.price_alerts.v1`, keyed by `sale_id`, at least once. |
+| FR-17 | Recompute stored verdicts for a time range and report every difference (`make recheck`). |
+| FR-18 | Provision a Grafana dashboard with the money lost, the net result, bad, unverifiable and pending sales. It must say that the sales are synthetic. |
+| FR-19 | Apply the new tables to an existing database without losing data (`make migrate`). |
+
+### Topics
+
+| Topic | Partitions | Key | Retention | Purpose |
+|---|---|---|---|---|
+| `treasury.sales.v1` | 1 | sale_id | 7 days | Synthetic sales |
+| `treasury.sales.dlq` | 1 | none | 14 days | Invalid sales + `error_reason` header |
+| `treasury.price_alerts.v1` | 1 | sale_id | 7 days | `bad_price` verdicts |
+| `market.feed_gaps.v1` | 1 | none | 7 days | Periods without a market feed |
+
+### Failure drills
+
+| ID | Drill | Expected result |
+|---|---|---|
+| T7 | 20 planted bad sales among normal ones | Every planted sale with market data is `bad_price`; a separate SQL check agrees; flagged normal sales are reported |
+| T8 | Producer stopped for 3 minutes while sales continue | Sales stay pending, then every sale in an affected minute is `unverifiable` |
+| T9 | `price-checker` killed while sales arrive | No sale lost, no second verdict, recheck shows 0 differences |
+| T10 | Malformed and conflicting sales | All in the DLQ with a reason; the checker keeps running |
+
+### Limitations
+
+- The market is Coinbase only. A broker can be fair on another market.
+- A one-minute VWAP is an estimate, not the exact price at that second.
+- Broker fees are ignored.
+- Trades dropped by the 30 s watermark can make a candle slightly incomplete without a recorded gap.
+- The sales are synthetic, so detection rates say nothing about a real broker.

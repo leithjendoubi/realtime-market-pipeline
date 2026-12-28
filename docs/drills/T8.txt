@@ -1,0 +1,96 @@
+# Drill T8: stop the producer for 3 minutes while sales continue
+started 2026-12-28T03:38:13Z
+
+== before  [2026-12-28T03:38:13Z]
+$ docker compose ps --format {{.Service}} {{.State}} {{.Status}} sales-generator price-checker
+   price-checker running Up 5 minutes (healthy)
+   sales-generator running Up 5 minutes (healthy)
+   (exit 0)
+PASS sales-generator and price-checker are running
+-- pending sales
+select count(*) as pending,
+       coalesce(extract(epoch from now() - min(s.executed_at)), 0)::int as oldest_s
+from treasury.sales s
+where not exists (select 1 from treasury.sale_checks k where k.sale_id = s.sale_id)
+=> 1 rows
+   {pending=6, oldest_s=65}
+
+== stop the producer for 180 s; sales go on at the last known price  [2026-12-28T03:38:14Z]
+$ docker compose stop producer
+    Container realtime-market-pipeline-producer-1  Stopping
+    Container realtime-market-pipeline-producer-1  Stopped
+   (exit 0)
+-- pending sales during the outage
+select count(*) as pending,
+       coalesce(extract(epoch from now() - min(s.executed_at)), 0)::int as oldest_s
+from treasury.sales s
+where not exists (select 1 from treasury.sale_checks k where k.sale_id = s.sale_id)
+=> 1 rows
+   {pending=12, oldest_s=126}
+-- pending sales during the outage
+select count(*) as pending,
+       coalesce(extract(epoch from now() - min(s.executed_at)), 0)::int as oldest_s
+from treasury.sales s
+where not exists (select 1 from treasury.sale_checks k where k.sale_id = s.sale_id)
+=> 1 rows
+   {pending=17, oldest_s=186}
+-- pending sales during the outage
+select count(*) as pending,
+       coalesce(extract(epoch from now() - min(s.executed_at)), 0)::int as oldest_s
+from treasury.sales s
+where not exists (select 1 from treasury.sale_checks k where k.sale_id = s.sale_id)
+=> 1 rows
+   {pending=23, oldest_s=246}
+-- sales since the stop
+select count(*) as sales, count(k.sale_id) as with_verdict
+from treasury.sales s left join treasury.sale_checks k using (sale_id)
+where s.executed_at >= %(since)s
+   params: {since=2026-12-28T03:38:15.564177+00:00}
+=> 1 rows
+   {sales=16, with_verdict=0}
+PASS 16 sales arrived during the outage
+PASS every sale of the outage stayed pending
+$ docker compose start producer
+    Container realtime-market-pipeline-kafka-1  Waiting
+    Container realtime-market-pipeline-kafka-1  Healthy
+    Container realtime-market-pipeline-kafka-init-1  Starting
+    Container realtime-market-pipeline-kafka-init-1  Started
+    Container realtime-market-pipeline-kafka-init-1  Waiting
+    Container realtime-market-pipeline-kafka-init-1  Exited
+    Container realtime-market-pipeline-producer-1  Starting
+    Container realtime-market-pipeline-producer-1  Started
+   (exit 0)
+
+== after  [2026-12-28T03:41:42Z]
+   waited 5s for: the feed gap to be stored
+-- feed gap that covers the outage
+select started_at, ended_at, gap_s, cause from ops.feed_gaps
+where ended_at >= %(from)s and started_at <= %(to)s order by started_at
+   params: {from=2026-12-28T03:41:15.839677+00:00, to=2026-12-28T03:38:15.564177+00:00}
+=> 1 rows
+   {started_at=2026-12-28T03:38:14.378135+00:00, ended_at=2026-12-28T03:41:44.150334+00:00, gap_s=209.772, cause=restart}
+PASS one gap with cause restart is recorded, from the last trade before the stop
+   waited 76s for: no sale pending for more than 3 minutes
+PASS pending returned to normal
+-- pending sales
+select count(*) as pending,
+       coalesce(extract(epoch from now() - min(s.executed_at)), 0)::int as oldest_s
+from treasury.sales s
+where not exists (select 1 from treasury.sale_checks k where k.sale_id = s.sale_id)
+=> 1 rows
+   {pending=6, oldest_s=58}
+-- verdicts of the affected minutes
+select s.bucket_start, coalesce(k.status, 'pending') as status, k.reason,
+       count(*) as sales
+from treasury.sales s left join treasury.sale_checks k using (sale_id)
+where s.bucket_start >= %(from)s and s.bucket_start < %(to)s group by 1, 2, 3 order by 1
+   params: {from=2026-12-28T03:38:00Z, to=2026-12-28T03:42:00Z}
+=> 4 rows
+   {bucket_start=2026-12-28T03:38:00Z, status=unverifiable, reason=feed_gap, sales=6}
+   {bucket_start=2026-12-28T03:39:00Z, status=unverifiable, reason=feed_gap, sales=5}
+   {bucket_start=2026-12-28T03:40:00Z, status=unverifiable, reason=feed_gap, sales=5}
+   {bucket_start=2026-12-28T03:41:00Z, status=unverifiable, reason=feed_gap, sales=6}
+PASS all 22 sales in the minutes [2026-12-28T03:38:00Z, 2026-12-28T03:42:00Z) are unverifiable, none is fair or bad_price
+
+finished 2026-12-28T03:43:03Z
+RESULT T8 PASS 6/6

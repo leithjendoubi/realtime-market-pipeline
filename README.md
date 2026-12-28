@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/img/banner.svg" alt="realtime-market-pipeline: live crypto trades to 1-minute candles, VWAP and alerts" width="100%">
+<img src="docs/img/banner.svg" alt="realtime-market-pipeline: checks every crypto sale against the live market price" width="100%">
 
 <br>
 
@@ -18,19 +18,47 @@
 
 </div>
 
+**Checks every crypto sale against the live market price and shows how much money bad prices cost.**
+
+A company that is paid in crypto sells it for dollars through a broker, many times a day. The broker
+names the price, and a slightly bad one looks normal on every single receipt. Nobody notices what it adds
+up to, unless each sale is compared with the market at that moment.
+
+> **The question:** when we sell crypto, did our broker give us a fair price, and how much did we lose
+> when it didn't?
+
+![Sale price check dashboard: money lost on bad prices, worst sales, loss per hour and unverifiable sales](docs/img/sale-price-check.png)
+
+<sub>Screenshot from 2026-12-28. Most of the bad sales in it were planted by drills T7 and T9.</sub>
+
+**The sales are synthetic; the market prices are real Coinbase trades.** The company (Acme Payments GmbH),
+the broker and every sale are invented to exercise the system.
+
+Each sale is compared with the volume-weighted average price (VWAP) of its minute and gets one verdict:
+
+| Verdict | Meaning |
+|---|---|
+| `fair` | the loss against the market is within the limit (25 bps, [checked against data](docs/decisions/ADR-010-loss-limit.md)) |
+| `bad_price` | the loss is over the limit; an alert is published |
+| `unverifiable` | the market data of that minute is missing or incomplete, so the system **refuses to judge** |
+
+## The pipeline underneath
+
 Live trades from the **Coinbase WebSocket** flow through **Kafka** into two **Spark Structured Streaming**
 jobs. One keeps every raw event in **Delta Lake** for replay; the other builds **1-minute candles, VWAP
-and alerts** in **TimescaleDB**. **Grafana** shows the market and the health of the pipeline itself.
-The whole stack runs on one laptop in Docker, and **six scripted failure drills** show what it survives and
-what it doesn't:
+and alerts** in **TimescaleDB**. A small Python service judges the sales against those candles.
+**Grafana** shows the sales, the market and the health of the pipeline itself. The whole stack runs on one
+laptop in Docker, and **ten scripted failure drills** show what it survives and what it doesn't:
 
 - **After a trade reaches Kafka**, killing the candles job or restarting the broker lost nothing and
   duplicated nothing.
 - **Trades made while the producer is down can be lost.** On reconnect Coinbase re-sends only the last 100
-  trades per pair. Freezing the producer for 2 minutes lost more than 1,000 BTC-USD trades by my estimate
-  ([evidence](docs/drills/T2.txt)).
+  trades per pair. Freezing the producer for 2 minutes lost 941 BTC-USD, 140 ETH-USD and 50 SOL-USD trades
+  ([counted](docs/trades-lost-T2.txt) with `scripts/trade_holes.py`).
+- **A recorded feed gap blocks the verdict.** Every sale in a minute it touches is `unverifiable`, not `fair`.
+  The two cases without a recorded gap are listed under "Limitations" below.
 
-<img src="docs/img/key-numbers.svg" alt="p50 latency 5.9 s, 6/6 failure drills passed, 0 diff rows on replay, 3 commands from clone to dashboard" width="100%">
+<img src="docs/img/key-numbers.svg" alt="p50 latency 5.9 s, 10/10 failure drills passed, 0 diff rows on replay, 5 commands from clone to verdicts" width="100%">
 
 ## Dashboards
 
@@ -52,6 +80,8 @@ latency p50/p95 and producer reconnects.
 | **Producer** | Validates against JSON Schema, drops re-sent `trade_id`s, and writes idempotently (`acks=all`, keyed by `product_id`). Bad input goes to a DLQ, never crashes it. |
 | **`bronze_ingest`** | Appends every raw event to Delta Lake on SeaweedFS (S3-compatible storage in Docker, not AWS), partitioned by date. |
 | **`candles_1m`** | Event-time 1-minute windows, 30 s watermark, exact-decimal VWAP, upserted into TimescaleDB in one transaction per micro-batch, plus alert rules. |
+| **`sales-generator`** | Writes the synthetic sales at the latest real market price minus a small spread, and plants some bad ones. The answer key goes to a table the checker never reads. |
+| **`price-checker`** | Waits until the minute of a sale is final, then judges it exactly once ([ADR-007](docs/decisions/ADR-007-price-checker-service.md), [ADR-008](docs/decisions/ADR-008-verdict-rule.md)). |
 | **`replay_batch`** | Recomputes candles from bronze with the same `build_candles()` and diffs every column against the live table. |
 
 Mermaid source, delivery guarantee per edge and the ADRs: [docs/architecture.md](docs/architecture.md).
@@ -65,8 +95,10 @@ Mermaid source, delivery guarantee per edge and the ADRs: [docs/architecture.md]
 git clone https://github.com/leithjendoubi/realtime-market-pipeline.git && cd realtime-market-pipeline
 cp .env.example .env
 make up          # Kafka (KRaft) + topics, SeaweedFS + bucket, TimescaleDB, Prometheus, Grafana
+make migrate     # adds the sale tables if the database is from version 1; otherwise changes nothing
 make producer    # Coinbase → Kafka
 make stream      # Spark: bronze_ingest + candles_1m
+make sales       # synthetic sales + price checker; first verdicts after about 2 minutes
 ```
 
 Then open **Grafana at <http://localhost:3030>** (admin / admin).
@@ -88,7 +120,11 @@ make test-unit                     # host-only unit tests
 make test                          # everything incl. Spark + integration, inside the Spark image
 make drill T=T1                    # one failure drill, evidence → docs/drills/T1.txt
 make replay FROM=2026-12-11T06:00:00Z TO=2026-12-11T07:00:00Z
+make recheck FROM=2026-12-28T01:00:00Z TO=2026-12-28T03:00:00Z   # recompute stored verdicts
 ```
+
+Upgrading from version 1: run `make migrate`, then `docker compose restart prometheus grafana`, so both read their
+new files.
 
 Spark never runs on the host; it runs in its own image ([ADR-002](docs/decisions/ADR-002-local-runtime.md)).
 
@@ -97,18 +133,26 @@ Spark never runs on the host; it runs in its own image ([ADR-002](docs/decisions
 ## Failure drills
 
 Each drill is a script (`make drill T=T1`) that runs against the live stack and saves its evidence to
-[docs/drills/](docs/drills/). Three stop a component (T1, T2, T5), two send bad or late events (T3, T4) and
-one recomputes an hour from raw data (T6). **All six behaved as designed on 2026-12-12**
-([full report](docs/drills.md)); for T2 the design is that the gap is visible, not that it is filled.
+[docs/drills/](docs/drills/). Five stop a component (T1, T2, T5, T8, T9), four send bad, late or badly priced
+events (T3, T4, T7, T10) and one recomputes an hour from raw data (T6). **All ten behaved as designed in one
+run of `make drills` on 2026-12-28** ([full report](docs/drills.md)); for T2 the design is that the gap is
+visible, not that it is filled.
 
 | | Drill | What was done | Result |
 |:-:|---|---|---|
 | ✅ | **T1** | `kill` the candles job mid-batch | resumed from checkpoint; 0 duplicate candles, 0 missing minutes, replay = live |
-| ✅ | **T2** | producer frozen 2 min | reconnect logged with `gap_s=132.6`; lag back to 0; **more than 1,000 BTC-USD trades lost** (estimate: 132 s at the rate of the minutes around it, minus the 58 recovered) |
+| ✅ | **T2** | producer frozen 2 min | reconnect logged with `gap_s=132.3`; lag back to 0; **941 BTC-USD trades lost** ([counted](docs/trades-lost-T2.txt)) |
 | ✅ | **T3** | 8 malformed messages | all 8 in the DLQ with `error_reason`; candles kept updating |
 | ✅ | **T4** | events 20 s and 5 min late | 20 s counted; 5 min dropped and counted (`numRowsDroppedByWatermark` = 1) |
 | ✅ | **T5** | Kafka broker restart | 0 delivery failures; bronze 0 duplicate / 0 missing offsets; replay = live |
-| ✅ | **T6** | replay one clean hour from bronze | 0 diff rows over 180 candles, every column, no tolerance |
+| ✅ | **T6** | replay one hour from bronze | 0 diff rows over 164 candles, every column, no tolerance |
+| ✅ | **T7** | 20 planted bad sales among 40 normal ones | all 20 are `bad_price`; 0 of the 40 normal sales flagged |
+| ✅ | **T8** | producer stopped 3 min, sales continue | sales stay pending, then all 22 sales in the affected minutes are `unverifiable` |
+| ✅ | **T9** | `kill` the price checker while sales arrive | 0 of 41 sales lost, no second verdict, recheck = 0 differences |
+| ✅ | **T10** | 8 malformed or conflicting sales | all 8 in the DLQ with a reason; the checker kept running |
+
+An unplanned eleventh case: during the calibration run the laptop lost its internet connection for 7 minutes.
+The producer reconnected by itself, and all 149 sales in the minutes affected that night are `unverifiable`.
 
 ## Measured on a laptop
 
@@ -124,7 +168,41 @@ Over the clean hour 21:10–22:10 UTC on 2026-12-12 (3 pairs, no drills running)
 
 The throughput is the live Coinbase rate for three pairs, not a load test.
 
+**Sale price check**, from `make recheck` and `scripts/calibrate_sales.py` ([full output](docs/calibration.txt)):
+
+| Metric | Value | Notes |
+|---|---|---|
+| Verdicts recomputed | **1,909**, 0 differences | `make recheck`, 2026-12-28 01:00 to 03:00 UTC |
+| Loss of normal sales, p99 | **11.8 bps** | 1,951 normal sales in 2.2 h; the limit is 25 bps |
+| Normal sales over the limit | **0 of 1,951** | same run, nothing planted; the largest loss was 20.9 bps |
+
+These numbers describe the synthetic sales in this repository. They say nothing about a real broker.
+
 ## How it works
+
+<details>
+<summary><b>Refusing to judge</b>: what happens to sales during a feed outage</summary>
+
+<br>
+
+A minute with half its trades missing still looks like a normal candle. So the producer publishes every
+feed gap to Kafka, and waits for the acknowledgement, *before* it handles the next trade. The checker first
+reads which minutes are final, then all gaps, then judges. A sale in an affected minute is `unverifiable`.
+While the feed is down, sales stay pending ([ADR-009](docs/decisions/ADR-009-feed-gaps.md)).
+
+</details>
+
+<details>
+<summary><b>One verdict per sale</b>: also after a crash</summary>
+
+<br>
+
+Sales, verdicts and new alerts go through one Postgres transaction, and Kafka offsets are committed after
+it. A crash repeats the batch, and `ON CONFLICT DO NOTHING` makes the repetition harmless. Rows are
+effectively-once; alerts are at-least-once and keyed by `sale_id`
+([ADR-007](docs/decisions/ADR-007-price-checker-service.md)).
+
+</details>
 
 <details>
 <summary><b>Keys and ordering</b>: one product's trades stay in order</summary>
@@ -225,9 +303,10 @@ Every component is pinned to an exact version, checked against its primary sourc
 ```text
 producer/      Coinbase WS client, normalise + JSON Schema, dedupe, idempotent Kafka producer
 streaming/     Spark jobs (bronze_ingest, candles_1m, replay_batch) and shared lib
+treasury/      sale price check: contracts, verdict rule, checker, synthetic sales, recheck
 sql/           TimescaleDB schema and the latency query
 monitoring/    Prometheus config, Grafana provisioning and dashboards
-scripts/       stack checks, measure, inject, failure drills (T1–T6)
+scripts/       stack checks, measure, inject, migrate, calibration, trade holes, failure drills (T1–T10)
 docker/        producer and Spark images, init scripts
 tests/         unit, Spark and integration tests + a recorded Coinbase fixture
 docs/          architecture, ADRs, drills evidence, measurements, versions
@@ -257,6 +336,12 @@ docs/          architecture, ADRs, drills evidence, measurements, versions
 - Trades older than the 30-s watermark are dropped live by design; replay includes them, so a replay
   of such minutes differs on purpose (drill T4).
 - Coinbase only; a feed outage longer than the 100-trade snapshot loses the trades in between.
+- The sale check compares with Coinbase only. A price can be fair on another market.
+- A one-minute VWAP is an estimate of the market, not the exact price at that second.
+- Broker fees are ignored.
+- Trades dropped by the watermark can make a candle slightly incomplete without a recorded gap. If the
+  producer cannot tell when its predecessor stopped, it logs `event=gap_unknown` and records no gap.
+- The sales are synthetic, so detection rates say nothing about a real broker.
 
 </details>
 

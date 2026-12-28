@@ -55,6 +55,43 @@ x-spark: &spark
     timescaledb:
       condition: service_healthy
 
+# Sale price check (synthetic sales, ADR-007): two small Python services on the producer image.
+x-treasury: &treasury
+  build:
+    context: .
+    dockerfile: docker/producer.Dockerfile
+  image: realtime-market-pipeline/producer:dev
+  profiles: ["app"]
+  depends_on:
+    kafka-init:
+      condition: service_completed_successfully
+    timescaledb:
+      condition: service_healthy
+  environment:
+    RMP_IN_CONTAINER: "1"
+    PRODUCTS: ${PRODUCTS:-BTC-USD,ETH-USD,SOL-USD}
+    KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    TOPIC_TRADES: ${TOPIC_TRADES:-market.trades.v1}
+    TOPIC_SALES: ${TOPIC_SALES:-treasury.sales.v1}
+    TOPIC_SALES_DLQ: ${TOPIC_SALES_DLQ:-treasury.sales.dlq}
+    TOPIC_PRICE_ALERTS: ${TOPIC_PRICE_ALERTS:-treasury.price_alerts.v1}
+    TOPIC_FEED_GAPS: ${TOPIC_FEED_GAPS:-market.feed_gaps.v1}
+    POSTGRES_HOST: timescaledb
+    POSTGRES_PORT: "5432"
+    POSTGRES_DB: ${POSTGRES_DB:-market}
+    POSTGRES_USER: ${POSTGRES_USER:-market}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-market}
+    SALE_LOSS_LIMIT_BPS: ${SALE_LOSS_LIMIT_BPS:-25}
+    SALE_MIN_TRADES: ${SALE_MIN_TRADES:-5}
+    SALES_INTERVAL_S: ${SALES_INTERVAL_S:-10}
+    SALES_BAD_RATE: ${SALES_BAD_RATE:-0.05}
+    SALES_SEED: ${SALES_SEED:-}
+    # Fixed inside the network: monitoring/prometheus.yml scrapes these ports.
+    SALES_METRICS_PORT: "8001"
+    CHECKER_METRICS_PORT: "8002"
+  stop_grace_period: 40s
+  mem_limit: 128m
+
 services:
   # ------------------------------------------------------------------ Kafka (KRaft, single node)
   kafka:
@@ -105,6 +142,10 @@ services:
       TOPIC_TRADES: ${TOPIC_TRADES:-market.trades.v1}
       TOPIC_DLQ: ${TOPIC_DLQ:-market.trades.dlq}
       TOPIC_ALERTS: ${TOPIC_ALERTS:-market.alerts.v1}
+      TOPIC_SALES: ${TOPIC_SALES:-treasury.sales.v1}
+      TOPIC_SALES_DLQ: ${TOPIC_SALES_DLQ:-treasury.sales.dlq}
+      TOPIC_PRICE_ALERTS: ${TOPIC_PRICE_ALERTS:-treasury.price_alerts.v1}
+      TOPIC_FEED_GAPS: ${TOPIC_FEED_GAPS:-market.feed_gaps.v1}
       KAFKA_HEAP_OPTS: -Xmx128m
     volumes:
       - ./docker/init/kafka-init.sh:/init/kafka-init.sh:ro
@@ -181,7 +222,7 @@ services:
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana_ro}
       TZ: UTC
     volumes:
-      # Runs only on an empty volume: after editing sql/init/*, run `make reset`.
+      # Runs only on an empty volume. `make migrate` applies 003_treasury.sql to an existing one.
       - ./sql/init:/docker-entrypoint-initdb.d:ro
       - timescale-data:/var/lib/postgresql/data
     healthcheck:
@@ -212,6 +253,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       TOPIC_TRADES: ${TOPIC_TRADES:-market.trades.v1}
       TOPIC_DLQ: ${TOPIC_DLQ:-market.trades.dlq}
+      TOPIC_FEED_GAPS: ${TOPIC_FEED_GAPS:-market.feed_gaps.v1}
       PRODUCER_METRICS_PORT: 8000
       DEDUPE_CACHE_SIZE: ${DEDUPE_CACHE_SIZE:-50000}
       DEDUPE_WARMUP_RECORDS: ${DEDUPE_WARMUP_RECORDS:-2000}
@@ -250,6 +292,28 @@ services:
     healthcheck: *spark-health
     stop_grace_period: 30s
     mem_limit: 1g
+
+  # Writes SYNTHETIC sales at real market prices; a few are planted as bad (ops.planted_sales).
+  sales-generator:
+    <<: [*treasury, *restart]
+    command: ["python", "-m", "treasury.generator"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/metrics', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  # Judges every sale against candles_1m once its minute is final (ADR-008).
+  price-checker:
+    <<: [*treasury, *restart]
+    command: ["python", "-m", "treasury.checker"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/metrics', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
 
   # One-off Spark container: tests (make test), checks, replay. Not long-running.
   spark-tools:

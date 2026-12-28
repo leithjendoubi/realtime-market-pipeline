@@ -85,4 +85,8 @@ def test_expected_topics_follow_spec() -> None:
         "market.trades.v1": (3, 604_800_000),
         "market.trades.dlq": (1, 1_209_600_000),
         "market.alerts.v1": (1, 604_800_000),
+        "treasury.sales.v1": (1, 604_800_000),
+        "treasury.sales.dlq": (1, 1_209_600_000),
+        "treasury.price_alerts.v1": (1, 604_800_000),
+        "market.feed_gaps.v1": (1, 604_800_000),
     }

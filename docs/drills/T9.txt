@@ -1,0 +1,55 @@
+# Drill T9: kill the price checker while sales arrive
+started 2026-12-28T03:43:04Z
+
+== before  [2026-12-28T03:43:04Z]
+$ docker compose ps --format {{.Service}} {{.State}} {{.Status}} sales-generator price-checker
+   price-checker running Up 10 minutes (healthy)
+   sales-generator running Up 10 minutes (healthy)
+   (exit 0)
+PASS sales-generator and price-checker are running
+
+== kill price-checker while sales arrive  [2026-12-28T03:43:04Z]
+   sent 10 synthetic sales, 5 of them planted as bad
+$ docker compose kill price-checker
+    Container realtime-market-pipeline-price-checker-1  Killing
+    Container realtime-market-pipeline-price-checker-1  Killed
+   (exit 0)
+$ docker compose ps -a price-checker
+   NAME                                       IMAGE                                   COMMAND                  SERVICE         CREATED          STATUS                                PORTS
+   realtime-market-pipeline-price-checker-1   realtime-market-pipeline/producer:dev   "python -m treasury.…"   price-checker   28 minutes ago   Exited (137) Less than a second ago
+   (exit 0)
+   sent 20 synthetic sales, 10 of them planted as bad
+
+== restart  [2026-12-28T03:44:37Z]
+$ docker compose start price-checker
+    Container realtime-market-pipeline-kafka-1  Waiting
+    Container realtime-market-pipeline-kafka-1  Healthy
+    Container realtime-market-pipeline-kafka-init-1  Starting
+    Container realtime-market-pipeline-kafka-init-1  Started
+    Container realtime-market-pipeline-timescaledb-1  Waiting
+    Container realtime-market-pipeline-kafka-init-1  Waiting
+    Container realtime-market-pipeline-timescaledb-1  Healthy
+    Container realtime-market-pipeline-kafka-init-1  Exited
+    Container realtime-market-pipeline-price-checker-1  Starting
+    Container realtime-market-pipeline-price-checker-1  Started
+   (exit 0)
+   treasury.sales.v1: 41 messages, 41 different sales since start
+PASS the drill's own sales are all on the topic
+   waited 35s for: a verdict for each of 41 sales
+
+== after  [2026-12-28T03:45:39Z]
+PASS 0 of 41 sales lost
+PASS every sale has a verdict
+-- sales with more than one verdict (must be 0 rows)
+select sale_id, count(*) from treasury.sale_checks group by 1 having count(*) > 1
+=> 0 rows
+PASS no sale has two verdicts
+PASS all 17 bad_price verdicts are on the alerts topic
+   alerts published more than once (allowed, same key): 0
+$ c:\Users\leith\Desktop\Github-Projects\02-realtime-market-pipeline\.venv\Scripts\python.exe -m treasury.recheck --from 2026-12-28T03:43:00Z --to 2026-12-28T03:45:00Z
+   RECHECK {"from": "2026-12-28T03:43:00+00:00", "to": "2026-12-28T03:45:00+00:00", "verdicts": 42, "by_status": {"bad_price": 17, "fair": 25}, "feed_gaps": 0, "pending": 0, "differences": 0}
+   (exit 0)
+PASS recheck recomputes every verdict in the range: 0 differences
+
+finished 2026-12-28T03:45:40Z
+RESULT T9 PASS 7/7

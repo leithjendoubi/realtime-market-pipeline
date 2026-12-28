@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="150" viewBox="0 0 1280 150" role="img" aria-labelledby="t d">
   <title id="t">Key numbers</title>
-  <desc id="d">p50 end-to-end latency 5.9 s (p95 6.6 s); 6 of 6 failure drills passed; 0 diff rows when replaying 180 candles from Delta; three make commands from clone to live dashboard.</desc>
+  <desc id="d">p50 end-to-end latency 5.9 s (p95 6.6 s); 10 of 10 failure drills passed; 0 diff rows when replaying an hour from Delta; five make commands from clone to live verdicts.</desc>
   <style>
     .card { fill: #0f172a; stroke: #1e293b; stroke-width: 1.5; }
     .big  { font-family: Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif; font-size: 44px; font-weight: 800; letter-spacing: -1px; }
@@ -20,9 +20,9 @@
   <g transform="translate(323 4)">
     <rect class="card" x="0" y="0" width="308" height="142" rx="14"/>
     <rect x="0" y="0" width="5" height="142" rx="2" fill="#22c55e"/>
-    <text x="26" y="58"><tspan class="big" fill="#22c55e">6</tspan><tspan class="unit" fill="#22c55e" dx="6">/ 6</tspan></text>
+    <text x="26" y="58"><tspan class="big" fill="#22c55e">10</tspan><tspan class="unit" fill="#22c55e" dx="6">/ 10</tspan></text>
     <text class="lbl" x="26" y="94">failure drills passed</text>
-    <text class="sub" x="26" y="118">kill · freeze · poison · late · broker · replay</text>
+    <text class="sub" x="26" y="118">crashes · outages · bad data · bad prices</text>
   </g>
 
   <g transform="translate(646 4)">
@@ -36,8 +36,8 @@
   <g transform="translate(969 4)">
     <rect class="card" x="0" y="0" width="308" height="142" rx="14"/>
     <rect x="0" y="0" width="5" height="142" rx="2" fill="#f59e0b"/>
-    <text x="26" y="58"><tspan class="big" fill="#f59e0b">3</tspan><tspan class="unit" fill="#f59e0b" dx="6">commands</tspan></text>
-    <text class="lbl" x="26" y="94">clone to live dashboard</text>
-    <text class="sub" x="26" y="118">make up · make producer · make stream</text>
+    <text x="26" y="58"><tspan class="big" fill="#f59e0b">5</tspan><tspan class="unit" fill="#f59e0b" dx="6">commands</tspan></text>
+    <text class="lbl" x="26" y="94">clone to live verdicts</text>
+    <text class="sub" x="26" y="118">up · migrate · producer · stream · sales</text>
   </g>
 </svg>

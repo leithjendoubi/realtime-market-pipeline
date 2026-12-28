@@ -1,0 +1,93 @@
+# Drill T7: find 20 planted bad sales among normal ones
+started 2026-12-28T03:17:23Z
+
+== before  [2026-12-28T03:17:23Z]
+$ docker compose ps --format {{.Service}} {{.State}} {{.Status}} sales-generator price-checker
+   price-checker running Up 2 minutes (healthy)
+   sales-generator running Up 2 minutes (healthy)
+   (exit 0)
+PASS sales-generator and price-checker are running
+
+== sell: 20 planted bad sales among 40 normal ones  [2026-12-28T03:17:23Z]
+   sent 60 synthetic sales, 20 of them planted as bad
+
+== verdicts  [2026-12-28T03:19:14Z]
+   waited 86s for: a verdict for each of 60 sales
+   sale-1798427845004-9c1968d2 BTC-USD planted=True status=bad_price reason=None loss_bps=108.5364
+   sale-1798427846875-9609f1bc ETH-USD planted=True status=bad_price reason=None loss_bps=122.6103
+   sale-1798427848936-22cac1ac SOL-USD planted=True status=bad_price reason=None loss_bps=61.0165
+   sale-1798427850785-80309640 BTC-USD planted=False status=fair reason=None loss_bps=-0.8590
+   sale-1798427852258-c36ca3d7 ETH-USD planted=True status=bad_price reason=None loss_bps=146.0343
+   sale-1798427854182-c33b5e7c SOL-USD planted=False status=fair reason=None loss_bps=1.5162
+   sale-1798427856274-d38f6731 BTC-USD planted=False status=fair reason=None loss_bps=-1.1970
+   sale-1798427858527-3dc5c45d ETH-USD planted=True status=bad_price reason=None loss_bps=141.0451
+   sale-1798427860486-da7cb0b8 SOL-USD planted=False status=fair reason=None loss_bps=4.7484
+   sale-1798427862324-f2da9a4f BTC-USD planted=True status=bad_price reason=None loss_bps=147.4785
+   sale-1798427864164-b0138dd6 ETH-USD planted=False status=fair reason=None loss_bps=4.4507
+   sale-1798427865906-87f8a45d SOL-USD planted=False status=fair reason=None loss_bps=4.3738
+   sale-1798427867622-84db86f2 BTC-USD planted=False status=fair reason=None loss_bps=0.8180
+   sale-1798427868962-f4ea3ff1 ETH-USD planted=False status=fair reason=None loss_bps=1.2316
+   sale-1798427870742-c1e32cf4 SOL-USD planted=False status=fair reason=None loss_bps=3.0537
+   sale-1798427872674-d1236f45 BTC-USD planted=False status=fair reason=None loss_bps=2.5498
+   sale-1798427874340-8291c00c ETH-USD planted=False status=fair reason=None loss_bps=-1.1539
+   sale-1798427875767-79f488b0 SOL-USD planted=False status=fair reason=None loss_bps=5.7157
+   sale-1798427877829-851646a8 BTC-USD planted=True status=bad_price reason=None loss_bps=114.8776
+   sale-1798427879667-85bfa354 ETH-USD planted=False status=fair reason=None loss_bps=1.6480
+   sale-1798427881585-82a5fb73 SOL-USD planted=False status=fair reason=None loss_bps=0.6379
+   sale-1798427883340-437ca79c BTC-USD planted=False status=fair reason=None loss_bps=-0.0779
+   sale-1798427884978-f2edacbf ETH-USD planted=False status=fair reason=None loss_bps=-2.0831
+   sale-1798427886884-85750840 SOL-USD planted=True status=bad_price reason=None loss_bps=136.5364
+   sale-1798427888836-7ec464c9 BTC-USD planted=True status=bad_price reason=None loss_bps=101.4559
+   sale-1798427891095-a7a7f0eb ETH-USD planted=False status=fair reason=None loss_bps=-2.3673
+   sale-1798427892632-cb5dbd1e SOL-USD planted=False status=fair reason=None loss_bps=0.8706
+   sale-1798427894285-1957cd5e BTC-USD planted=False status=fair reason=None loss_bps=5.5796
+   sale-1798427895940-c1448acd ETH-USD planted=False status=fair reason=None loss_bps=4.2288
+   sale-1798427897666-09b341d2 SOL-USD planted=True status=bad_price reason=None loss_bps=65.4901
+   sale-1798427899644-b4ca72fc BTC-USD planted=False status=fair reason=None loss_bps=6.6593
+   sale-1798427901539-1afbdccd ETH-USD planted=False status=fair reason=None loss_bps=3.5813
+   sale-1798427903800-7bce26bd SOL-USD planted=True status=bad_price reason=None loss_bps=89.0906
+   sale-1798427905668-ff30e356 BTC-USD planted=False status=fair reason=None loss_bps=5.5346
+   sale-1798427907636-ff0b878a ETH-USD planted=False status=fair reason=None loss_bps=4.6755
+   sale-1798427909743-dcee5e3a SOL-USD planted=False status=fair reason=None loss_bps=2.8708
+   sale-1798427911244-b4b8d57b BTC-USD planted=False status=fair reason=None loss_bps=7.6734
+   sale-1798427913155-0bb80c80 ETH-USD planted=False status=fair reason=None loss_bps=3.4386
+   sale-1798427915225-44b2d49b SOL-USD planted=False status=fair reason=None loss_bps=2.4236
+   sale-1798427917032-6348d9b1 BTC-USD planted=False status=fair reason=None loss_bps=4.5472
+   sale-1798427918842-880693b0 ETH-USD planted=False status=fair reason=None loss_bps=5.5289
+   sale-1798427920665-74fa865d SOL-USD planted=True status=bad_price reason=None loss_bps=110.1730
+   sale-1798427922247-7ebcf95a BTC-USD planted=True status=bad_price reason=None loss_bps=134.2744
+   sale-1798427924039-956ca71c ETH-USD planted=True status=bad_price reason=None loss_bps=66.8927
+   sale-1798427925829-5a87767a SOL-USD planted=False status=fair reason=None loss_bps=0.0478
+   sale-1798427927530-30ceee8f BTC-USD planted=False status=fair reason=None loss_bps=-0.2859
+   sale-1798427929361-7d312548 ETH-USD planted=False status=fair reason=None loss_bps=3.0305
+   sale-1798427930975-8906f84f SOL-USD planted=True status=bad_price reason=None loss_bps=93.7643
+   sale-1798427932464-63f36ad4 BTC-USD planted=False status=fair reason=None loss_bps=2.7326
+   sale-1798427934344-60269245 ETH-USD planted=False status=fair reason=None loss_bps=1.9003
+   sale-1798427936278-df9c3128 SOL-USD planted=True status=bad_price reason=None loss_bps=100.0961
+   sale-1798427938363-18521d4e BTC-USD planted=True status=bad_price reason=None loss_bps=70.1536
+   sale-1798427940359-1091a368 ETH-USD planted=False status=fair reason=None loss_bps=1.3396
+   sale-1798427942274-ca8ac2ea SOL-USD planted=True status=bad_price reason=None loss_bps=67.4227
+   sale-1798427944141-21c47bdb BTC-USD planted=False status=fair reason=None loss_bps=0.8578
+   sale-1798427945936-131485d6 ETH-USD planted=False status=fair reason=None loss_bps=-1.7677
+   sale-1798427948053-0a1d137f SOL-USD planted=False status=fair reason=None loss_bps=-1.0930
+   sale-1798427949831-5f83a800 BTC-USD planted=True status=bad_price reason=None loss_bps=118.9674
+   sale-1798427951483-f043991d ETH-USD planted=True status=bad_price reason=None loss_bps=122.9439
+   sale-1798427953073-380dc7ae SOL-USD planted=False status=fair reason=None loss_bps=1.3579
+PASS every sale has a verdict
+PASS 20 of 20 planted sales with market data are bad_price (0 of 20 planted sales were unverifiable)
+-- verdicts that a separate SQL calculation disagrees with (must be 0 rows)
+select s.sale_id, k.status, k.limit_bps,
+       round((c.vwap - s.price) / c.vwap * 10000, 4) as loss_bps_again
+from treasury.sales s join treasury.sale_checks k using (sale_id)
+left join candles_1m c on c.product_id = s.product_id and c.bucket_start = s.bucket_start
+where s.sale_id = any(%(ids)s) and k.status <> 'unverifiable'
+  and (k.status = 'bad_price')
+      is distinct from (round((c.vwap - s.price) / c.vwap * 10000, 4) > k.limit_bps)
+   params: {ids=['sale-1798427845004-9c1968d2', 'sale-1798427846875-9609f1bc', 'sale-1798427848936-22cac1ac', 'sale-1798427850785-80309640', 'sale-1798427852258-c36ca3d7', 'sale-1798427854182-c33b5e7c', 'sale-1798427856274-d38f6731', 'sale-1798427858527-3dc5c45d', 'sale-1798427860486-da7cb0b8', 'sale-1798427862324-f2da9a4f', 'sale-1798427864164-b0138dd6', 'sale-1798427865906-87f8a45d', 'sale-1798427867622-84db86f2', 'sale-1798427868962-f4ea3ff1', 'sale-1798427870742-c1e32cf4', 'sale-1798427872674-d1236f45', 'sale-1798427874340-8291c00c', 'sale-1798427875767-79f488b0', 'sale-1798427877829-851646a8', 'sale-1798427879667-85bfa354', 'sale-1798427881585-82a5fb73', 'sale-1798427883340-437ca79c', 'sale-1798427884978-f2edacbf', 'sale-1798427886884-85750840', 'sale-1798427888836-7ec464c9', 'sale-1798427891095-a7a7f0eb', 'sale-1798427892632-cb5dbd1e', 'sale-1798427894285-1957cd5e', 'sale-1798427895940-c1448acd', 'sale-1798427897666-09b341d2', 'sale-1798427899644-b4ca72fc', 'sale-1798427901539-1afbdccd', 'sale-1798427903800-7bce26bd', 'sale-1798427905668-ff30e356', 'sale-1798427907636-ff0b878a', 'sale-1798427909743-dcee5e3a', 'sale-1798427911244-b4b8d57b', 'sale-1798427913155-0bb80c80', 'sale-1798427915225-44b2d49b', 'sale-1798427917032-6348d9b1', 'sale-1798427918842-880693b0', 'sale-1798427920665-74fa865d', 'sale-1798427922247-7ebcf95a', 'sale-1798427924039-956ca71c', 'sale-1798427925829-5a87767a', 'sale-1798427927530-30ceee8f', 'sale-1798427929361-7d312548', 'sale-1798427930975-8906f84f', 'sale-1798427932464-63f36ad4', 'sale-1798427934344-60269245', 'sale-1798427936278-df9c3128', 'sale-1798427938363-18521d4e', 'sale-1798427940359-1091a368', 'sale-1798427942274-ca8ac2ea', 'sale-1798427944141-21c47bdb', 'sale-1798427945936-131485d6', 'sale-1798427948053-0a1d137f', 'sale-1798427949831-5f83a800', 'sale-1798427951483-f043991d', 'sale-1798427953073-380dc7ae']}
+=> 0 rows
+PASS every flagged sale is over the limit in a separate SQL check, no other is
+   REPORTED, not judged: 0 of 40 normal sales were flagged as bad_price: []
+PASS all 20 bad_price verdicts are on the alerts topic
+
+finished 2026-12-28T03:20:40Z
+RESULT T7 PASS 5/5

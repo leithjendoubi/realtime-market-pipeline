@@ -7,6 +7,9 @@
   received on the new connection, so a connect-then-drop loop keeps backing off.
 - The gap (last message before the drop -> first message after it) is logged and exported, so
   outages are visible on the dashboard, never hidden.
+- Every gap is also handed to `on_gap` BEFORE the first message after it is handled (ADR-009). If
+  `on_gap` raises, that message is not handled: the connection is dropped, the gap stays open and
+  the next attempt reports a longer one. So no trade can follow a gap that nobody recorded.
 """
 
 from __future__ import annotations
@@ -36,6 +39,10 @@ LAST_GAP = Gauge(
 GAPS = Counter("producer_gap_seconds_total", "Sum of all feed gap durations in seconds")
 
 OnMessage = Callable[[str | bytes, dt.datetime], None]
+OnGap = Callable[[dt.datetime, dt.datetime, str], None]  # started_at, ended_at, cause
+
+RECONNECT = "reconnect"
+RESTART = "restart"
 Connect = Callable[..., Any]  # websockets.connect-compatible async context manager factory
 
 
@@ -79,6 +86,9 @@ class WsClient:
         connect: Connect = websockets.connect,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        on_gap: OnGap | None = None,
+        restart_from: dt.datetime | None = None,
+        utcnow: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
     ) -> None:
         self.url = url
         self.products = list(products)
@@ -88,6 +98,11 @@ class WsClient:
         self._connect = connect
         self._clock = clock
         self._sleep = sleep
+        self.on_gap = on_gap
+        self.restart_from = restart_from  # last sign of life of the previous process, if known
+        self._utcnow = utcnow
+        self.last_message_utc: dt.datetime | None = None
+        self.disconnected_utc: dt.datetime | None = None
         self.connections = 0
         self.last_message_at: float | None = None
         self.disconnected_at: float | None = None
@@ -113,8 +128,27 @@ class WsClient:
                     raise StaleConnectionError(f"no message for {self.stale_after_s:.0f}s") from exc
                 self._on_raw(raw)
 
+    def _open_gap(self, now_utc: dt.datetime) -> tuple[dt.datetime, str] | None:
+        """Start (wall clock) and cause of the gap that the current message ends, if any.
+
+        A silence longer than `stale_after_s` counts even without a disconnect: after a frozen
+        process or a sleeping laptop wakes up, buffered messages can arrive before the dead socket
+        is noticed. They must not hide the outage.
+        """
+        if self.last_message_utc is None:  # first message of this process
+            if self.restart_from is not None:
+                return self.restart_from, RESTART
+            return (self.disconnected_utc, RECONNECT) if self.disconnected_utc else None
+        silent_s = (now_utc - self.last_message_utc).total_seconds()
+        if self.disconnected_at is not None or silent_s > self.stale_after_s:
+            return self.last_message_utc, RECONNECT
+        return None
+
     def _on_raw(self, raw: str | bytes) -> None:
-        now = self._clock()
+        now, now_utc = self._clock(), self._utcnow()
+        gap_start = self._open_gap(now_utc)
+        if gap_start is not None and self.on_gap is not None:
+            self.on_gap(gap_start[0], now_utc, gap_start[1])  # may raise: see the module docstring
         if self.disconnected_at is not None:
             gap = now - (
                 self.last_message_at if self.last_message_at is not None else self.disconnected_at
@@ -124,12 +158,13 @@ class WsClient:
             GAPS.inc(gap)
             log.warning("event=reconnected gap_s=%.1f connection=%d", gap, self.connections)
             self.disconnected_at = None
+            self.disconnected_utc = None
             self.backoff.reset()
         elif self.last_message_at is None:
             self.backoff.reset()
-        self.last_message_at = now
+        self.last_message_at, self.last_message_utc = now, now_utc
         try:
-            self.on_message(raw, dt.datetime.now(dt.UTC))
+            self.on_message(raw, now_utc)
         except Exception:  # the handler is supposed to be total; never drop the connection for it
             log.exception("event=handler_error")
 
@@ -147,6 +182,7 @@ class WsClient:
                 CONNECTED.set(0)
                 if self.disconnected_at is None:
                     self.disconnected_at = self._clock()
+                    self.disconnected_utc = self._utcnow()
                 RECONNECTS.inc()
                 delay = self.backoff.next_delay()
                 since = (

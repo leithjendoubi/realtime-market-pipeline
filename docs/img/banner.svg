@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-labelledby="t d">
   <title id="t">realtime-market-pipeline</title>
-  <desc id="d">Live crypto trades from Coinbase through Kafka and Spark Structured Streaming into 1-minute candles, VWAP and alerts.</desc>
+  <desc id="d">Checks synthetic crypto sales against live market prices. Trades flow from Coinbase through Kafka and Spark Structured Streaming into 1-minute candles, VWAP and alerts.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0b1020"/>
@@ -71,8 +71,8 @@
   <text x="62" y="152" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="52" font-weight="800" fill="#f8fafc" letter-spacing="-1">realtime-market</text>
   <text x="62" y="206" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="52" font-weight="800" fill="#60a5fa" letter-spacing="-1">-pipeline</text>
 
-  <text x="64" y="248" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="19" fill="#cbd5e1">Live crypto trades → 1-minute candles, VWAP and alerts,</text>
-  <text x="64" y="274" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="19" fill="#cbd5e1">with six scripted failure drills and their evidence.</text>
+  <text x="64" y="248" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="19" fill="#cbd5e1">Checks every crypto sale against the live market price.</text>
+  <text x="64" y="274" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="19" fill="#cbd5e1">With ten scripted failure drills and their evidence.</text>
 
   <!-- stack chips -->
   <g font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600">

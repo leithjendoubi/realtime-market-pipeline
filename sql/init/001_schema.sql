@@ -1,5 +1,5 @@
 -- Serving-layer schema (spec §5). Runs once, on an empty Timescale volume.
--- After editing anything in sql/init/, run `make reset` (drops volumes) and `make up`.
+-- An existing database gets later additions from `make migrate` (see 003_treasury.sql).
 -- All timestamps are timestamptz in UTC; Grafana converts for display.
 
 create extension if not exists timescaledb;

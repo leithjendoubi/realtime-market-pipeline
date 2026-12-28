@@ -1,0 +1,8 @@
+# Trades lost in drill T2 (producer frozen for 2 minutes)
+command: python -m scripts.trade_holes --from 2026-12-28T03:22:00Z --to 2026-12-28T03:35:00Z
+BTC-USD: 5239 trades on the topic, 941 missing
+   941 missing between 2026-12-28T03:27:10.968807Z and 2026-12-28T03:29:06.573235Z
+ETH-USD: 1094 trades on the topic, 140 missing
+   140 missing between 2026-12-28T03:27:10.541487Z and 2026-12-28T03:28:22.312491Z
+SOL-USD: 729 trades on the topic, 50 missing
+   50 missing between 2026-12-28T03:27:10.265630Z and 2026-12-28T03:27:50.166656Z

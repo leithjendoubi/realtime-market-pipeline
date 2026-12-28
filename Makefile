@@ -14,7 +14,7 @@ TO      ?=
 S       ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint format test test-unit check-bronze ui up down reset ps logs record producer stream drill drills drills-report measure replay
+.PHONY: help install lint format test test-unit check-bronze ui up migrate down reset ps logs record producer stream drill drills drills-report measure replay sales recheck
 
 help:
 	@echo Usage: make TARGET
@@ -25,17 +25,20 @@ help:
 	@echo   test        all tests inside the Spark image - integration needs make up
 	@echo   check-bronze  bronze row count, offsets, duplicates and gaps
 	@echo   up          start infra stack and wait until healthy - M1
+	@echo   migrate     add the version 2 tables to an existing database - safe to repeat
 	@echo   ui          start Kafka UI - opt-in to save memory
 	@echo   down        stop the stack
-	@echo   reset       stop the stack AND delete volumes - needed after editing sql/init
+	@echo   reset       stop the stack AND delete volumes - deletes all recorded data
 	@echo   ps          show service status
 	@echo   logs        follow logs, optionally S=service
 	@echo   record      record MIN minutes of raw WebSocket messages to the fixture - M1
 	@echo   producer    start ingestion - M2
 	@echo   stream      start spark-bronze + spark-candles - M3/M4
-	@echo   drill       run a failure drill: T=T1..T6 - M6
-	@echo   drills      run all drills in order T6 T1 T2 T3 T5 T4, then rebuild docs/drills.md - M6
-	@echo   drills-report  rebuild docs/drills.md from docs/drills/T1..T6.txt - M6
+	@echo   sales       start sales-generator + price-checker - the sales are synthetic
+	@echo   recheck     recompute stored verdicts and compare: FROM=iso TO=iso
+	@echo   drill       run a failure drill: T=T1..T10
+	@echo   drills      run all drills in order T6 T7 T1 T2 T3 T5 T8 T9 T10 T4, then rebuild docs/drills.md
+	@echo   drills-report  rebuild docs/drills.md from docs/drills/T1..T10.txt
 	@echo   replay      recompute candles from bronze: FROM=iso TO=iso - M6
 	@echo   measure     p50/p95 latency and events/s with the queries used
 
@@ -64,6 +67,9 @@ check-bronze:
 up:
 	uv run python -m scripts.stack up --compose "$(COMPOSE)"
 
+migrate:
+	uv run python -m scripts.migrate
+
 ui:
 	$(COMPOSE) --profile ui up -d kafka-ui
 
@@ -89,8 +95,15 @@ producer:
 stream:
 	uv run python -m scripts.stack up --compose "$(COMPOSE)" --profile app spark-bronze spark-candles
 
+sales:
+	uv run python -m scripts.stack up --compose "$(COMPOSE)" --profile app sales-generator price-checker
+
+recheck:
+	$(if $(and $(FROM),$(TO)),,$(error Usage: make recheck FROM=2026-12-28T12:00:00Z TO=2026-12-28T13:00:00Z))
+	uv run python -m treasury.recheck --from $(FROM) --to $(TO)
+
 drill:
-	$(if $(T),,$(error Usage: make drill T=T1 -- one of T1..T6))
+	$(if $(T),,$(error Usage: make drill T=T1 -- one of T1..T10))
 	uv run python -m scripts.drills $(T)
 
 drills:

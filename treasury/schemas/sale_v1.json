@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/realtime-market-pipeline/schemas/sale_v1.json",
+  "title": "Sale v1",
+  "$comment": "Kafka message value on treasury.sales.v1 (spec §13). Every sale is synthetic. product_id gets an 'enum' of the configured PRODUCTS added at runtime (treasury.contracts).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "sale_id",
+    "broker_id",
+    "product_id",
+    "side",
+    "quantity",
+    "price",
+    "executed_at",
+    "data_label"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "sale_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "$comment": "Unique per sale, e.g. sale-<epoch ms>-<8 hex>. Also the Kafka key."
+    },
+    "broker_id": { "const": "demo-broker" },
+    "product_id": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]+-[A-Z0-9]+$"
+    },
+    "side": { "const": "SELL" },
+    "quantity": {
+      "type": "string",
+      "pattern": "^(?=[0-9.]*[1-9])[0-9]{1,12}(\\.[0-9]{1,10})?$",
+      "$comment": "Positive decimal string, same limits as trade_event_v1.json."
+    },
+    "price": {
+      "type": "string",
+      "pattern": "^(?=[0-9.]*[1-9])[0-9]{1,12}(\\.[0-9]{1,10})?$",
+      "$comment": "USD per unit that the broker paid, positive decimal string."
+    },
+    "executed_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$",
+      "$comment": "When the broker sold, UTC, microseconds."
+    },
+    "data_label": { "const": "synthetic" }
+  }
+}

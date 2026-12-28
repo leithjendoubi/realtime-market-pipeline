@@ -13,3 +13,12 @@ scrape_configs:
   - job_name: producer
     static_configs:
       - targets: ["producer:8000"]
+
+  # Sale price check (ADR-007)
+  - job_name: sales-generator
+    static_configs:
+      - targets: ["sales-generator:8001"]
+
+  - job_name: price-checker
+    static_configs:
+      - targets: ["price-checker:8002"]
