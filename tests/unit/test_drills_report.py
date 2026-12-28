@@ -66,4 +66,11 @@ def test_build_table(tmp_path):
 def test_run_all_order():
     from scripts.drills import run_all
 
-    assert run_all.ORDER == ("T6", "T1", "T2", "T3", "T5", "T4")
+    assert run_all.ORDER == ("T6", "T7", "T1", "T2", "T3", "T5", "T8", "T9", "T10", "T4")
+    assert set(run_all.ORDER) == set(report.ORDER)
+    assert len(run_all.ORDER) == 10
+
+
+def test_parse_two_digit_drill():
+    run = report.parse("T10", "# Drill T10: bad sales\nPASS a\nRESULT T10 PASS 1/1\n")
+    assert (run.title, run.result, run.score) == ("bad sales", "PASS", "1/1")

@@ -1,8 +1,8 @@
-"""Run every failure drill in the M6 order, stop at the first failure, then rebuild drills.md.
+"""Run every failure drill in order, stop at the first failure, then rebuild drills.md.
 
     uv run python -m scripts.drills.run_all        # make drills
 
-Order: T6 on a clean closed hour first, then T1, T2, T3, T5, and T4 last,
+Order: T6 on a clean closed hour first, then T7, T1, T2, T3, T5, T8, T9, T10, and T4 last,
 because the late T4 injections make their minute differ in replay by design.
 """
 
@@ -13,7 +13,7 @@ import sys
 
 from scripts.drills import report
 
-ORDER = ("T6", "T1", "T2", "T3", "T5", "T4")
+ORDER = ("T6", "T7", "T1", "T2", "T3", "T5", "T8", "T9", "T10", "T4")
 
 
 def main() -> int:

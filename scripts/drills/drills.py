@@ -1,17 +1,22 @@
-"""Failure drills T1-T6 (spec §7). Each takes an Evidence log and records PASS/FAIL checks.
+"""Failure drills T1-T6 (spec §7) and T7-T10 (spec §13).
 
-Order: T6 first on a clean hour, then T1, T2, T3, T5, and T4 last (late injections
-make their minutes differ in replay by design).
+Each takes an Evidence log and records PASS/FAIL checks.
+
+Order: T6 first on a clean hour, then T7, T1, T2, T3, T5, T8, T9, T10, and T4 last (late
+injections make their minutes differ in replay by design).
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
+import random
 import re
 import time
 import urllib.request
 from decimal import Decimal
+
+import psycopg
 
 from scripts.drills.common import (
     MISSING_SQL,
@@ -24,6 +29,8 @@ from scripts.drills.common import (
     utcnow,
     wait_for,
 )
+from treasury.generator import MarketFeed, make_sale, publish
+from treasury.kafka import Sender, make_sink
 
 CAUGHT_UP_SQL = """select query_name, max(recorded_at) as newest,
        (array_agg(max_offsets_behind_latest order by recorded_at desc))[1] as latest_lag
@@ -485,3 +492,303 @@ from ops.stream_progress where query_name = 'candles_1m'
     _missing(ev, start, end)
     ev.section("replay")
     _replay_check(ev, start, end, "one hour")
+
+
+# ------------------------------------------------------------------ T7-T10: sale price check
+# Every sale in these drills is synthetic, like all sales in this project.
+SALE_SERVICES = ("sales-generator", "price-checker")
+VERDICTS_SQL = """select s.sale_id, s.product_id, s.bucket_start, k.status, k.reason, k.loss_bps
+from treasury.sales s left join treasury.sale_checks k using (sale_id)
+where s.sale_id = any(%(ids)s) order by s.executed_at"""
+WRONG_FLAG_SQL = """select s.sale_id, k.status, k.limit_bps,
+       round((c.vwap - s.price) / c.vwap * 10000, 4) as loss_bps_again
+from treasury.sales s join treasury.sale_checks k using (sale_id)
+left join candles_1m c on c.product_id = s.product_id and c.bucket_start = s.bucket_start
+where s.sale_id = any(%(ids)s) and k.status <> 'unverifiable'
+  and (k.status = 'bad_price')
+      is distinct from (round((c.vwap - s.price) / c.vwap * 10000, 4) > k.limit_bps)"""
+PENDING_SQL = """select count(*) as pending,
+       coalesce(extract(epoch from now() - min(s.executed_at)), 0)::int as oldest_s
+from treasury.sales s
+where not exists (select 1 from treasury.sale_checks k where k.sale_id = s.sale_id)"""
+
+
+def _sale_services_running(ev: Evidence) -> None:
+    ps = ev.compose("ps", "--format", "{{.Service}} {{.State}} {{.Status}}", *SALE_SERVICES)
+    ev.check(ps.stdout.count("running") == 2, "sales-generator and price-checker are running")
+
+
+def _send_sales(ev: Evidence, kinds: list[bool], pause_s: float) -> dict[str, bool]:
+    """Publish one synthetic sale per entry (True = planted bad). Returns sale_id -> planted."""
+    s, rng = ev.s, random.Random()
+    feed = MarketFeed(s)
+    sender = Sender(make_sink(s.kafka_bootstrap_servers, "drill-sales"))
+    sent: dict[str, bool] = {}
+    try:
+        with psycopg.connect(s.postgres_dsn, autocommit=True) as conn:
+            for i, bad in enumerate(kinds):
+                product = s.products[i % len(s.products)]
+                price = feed.refresh()[product].price
+                planted = make_sale(rng, product, price, bad, utcnow())
+                publish(conn, sender, s.topic_sales, planted)
+                sent[planted.sale.sale_id] = bad
+                time.sleep(pause_s)
+    finally:
+        feed.close()
+    ev.log(f"   sent {len(sent)} synthetic sales, {sum(sent.values())} of them planted as bad")
+    return sent
+
+
+def _verdicts(ev: Evidence, ids: list[str], timeout: float = 300) -> list[dict]:
+    """Wait until every sale has a verdict (its minute must become final), then return them."""
+    wait_for(
+        ev,
+        f"a verdict for each of {len(ids)} sales",
+        lambda: (
+            len(r := ev.query(VERDICTS_SQL, {"ids": ids})) == len(ids)
+            and all(x["status"] for x in r)
+        ),
+        timeout,
+    )
+    return ev.query(VERDICTS_SQL, {"ids": ids})
+
+
+def _alert_keys(ev: Evidence, start: dict[int, int]) -> list[str]:
+    topic = ev.s.topic_price_alerts
+    return [m.key().decode() for m in read_range(ev.s, topic, start, end_offsets(ev.s, topic))]
+
+
+def _recheck(ev: Evidence, start: dt.datetime, end: dt.datetime) -> None:
+    proc = ev.py("treasury.recheck", "--from", iso(start), "--to", iso(end))
+    ev.check(proc.returncode == 0, "recheck recomputes every verdict in the range: 0 differences")
+
+
+# ------------------------------------------------------------------------------------------ T7
+def t7(ev: Evidence, bad: int = 20, normal: int = 40) -> None:
+    """Planted bad sales among normal ones: every one with market data is found."""
+    ev.section("before")
+    _sale_services_running(ev)
+    alerts0 = end_offsets(ev.s, ev.s.topic_price_alerts)
+
+    ev.section(f"sell: {bad} planted bad sales among {normal} normal ones")
+    kinds = [True] * bad + [False] * normal
+    random.Random().shuffle(kinds)
+    sent = _send_sales(ev, kinds, pause_s=1.0)
+    ids = list(sent)
+
+    ev.section("verdicts")
+    rows = _verdicts(ev, ids)
+    for r in rows:
+        ev.log(
+            f"   {r['sale_id']} {r['product_id']} planted={sent[r['sale_id']]} "
+            f"status={r['status']} reason={r['reason']} loss_bps={r['loss_bps']}"
+        )
+    ev.check(len(rows) == len(ids) and all(r["status"] for r in rows), "every sale has a verdict")
+    planted = [r for r in rows if sent[r["sale_id"]]]
+    judged = [r for r in planted if r["status"] != "unverifiable"]
+    found = [r for r in judged if r["status"] == "bad_price"]
+    ev.check(
+        bool(judged) and len(found) == len(judged),
+        f"{len(found)} of {len(judged)} planted sales with market data are bad_price "
+        f"({len(planted) - len(judged)} of {len(planted)} planted sales were unverifiable)",
+    )
+    wrong = ev.sql(
+        "verdicts that a separate SQL calculation disagrees with (must be 0 rows)",
+        WRONG_FLAG_SQL,
+        {"ids": ids},
+    )
+    ev.check(not wrong, "every flagged sale is over the limit in a separate SQL check, no other is")
+    ok = [r for r in rows if not sent[r["sale_id"]]]
+    flagged = [r for r in ok if r["status"] == "bad_price"]
+    ev.log(
+        f"   REPORTED, not judged: {len(flagged)} of {len(ok)} normal sales were flagged "
+        f"as bad_price: {[(r['sale_id'], str(r['loss_bps'])) for r in flagged]}"
+    )
+    keys = set(_alert_keys(ev, alerts0))
+    bad_ids = {r["sale_id"] for r in rows if r["status"] == "bad_price"}
+    ev.check(bad_ids <= keys, f"all {len(bad_ids)} bad_price verdicts are on the alerts topic")
+
+
+# ------------------------------------------------------------------------------------------ T8
+def t8(ev: Evidence, outage_s: int = 180) -> None:
+    """Stop the producer while sales go on: nobody guesses, everything affected is unverifiable."""
+    since_sql = """select count(*) as sales, count(k.sale_id) as with_verdict
+from treasury.sales s left join treasury.sale_checks k using (sale_id)
+where s.executed_at >= %(since)s"""
+    ev.section("before")
+    _sale_services_running(ev)
+    ev.sql("pending sales", PENDING_SQL)
+
+    ev.section(f"stop the producer for {outage_s} s; sales go on at the last known price")
+    stop_from = utcnow()
+    ev.compose("stop", "producer")
+    stopped_at = utcnow()
+    for _ in range(3):
+        time.sleep(outage_s / 3)
+        ev.sql("pending sales during the outage", PENDING_SQL)
+    during = ev.sql("sales since the stop", since_sql, {"since": stopped_at})[0]
+    ev.check(during["sales"] > 0, f"{during['sales']} sales arrived during the outage")
+    ev.check(during["with_verdict"] == 0, "every sale of the outage stayed pending")
+    start_from = utcnow()
+    ev.compose("start", "producer")
+
+    ev.section("after")
+    gap_sql = """select started_at, ended_at, gap_s, cause from ops.feed_gaps
+where ended_at >= %(from)s and started_at <= %(to)s order by started_at"""
+    window = {"from": start_from, "to": stopped_at}
+    wait_for(ev, "the feed gap to be stored", lambda: ev.query(gap_sql, window), timeout=120)
+    gaps = ev.sql("feed gap that covers the outage", gap_sql, window)
+    slack = dt.timedelta(seconds=5)
+    ev.check(
+        len(gaps) == 1
+        and gaps[0]["cause"] == "restart"
+        and stop_from - slack <= gaps[0]["started_at"] <= stopped_at,
+        "one gap with cause restart is recorded, from the last trade before the stop",
+    )
+    first = floor_minute(gaps[0]["started_at"])
+    last = floor_minute(gaps[0]["ended_at"]) + dt.timedelta(minutes=1)
+    ev.check(
+        bool(
+            wait_for(
+                ev,
+                "no sale pending for more than 3 minutes",
+                lambda: (
+                    ev.query(PENDING_SQL)[0]["oldest_s"] <= 180
+                    and utcnow() > last + dt.timedelta(minutes=1)
+                ),
+                timeout=420,
+            )
+        ),
+        "pending returned to normal",
+    )
+    ev.sql("pending sales", PENDING_SQL)
+    rows = ev.sql(
+        "verdicts of the affected minutes",
+        """select s.bucket_start, coalesce(k.status, 'pending') as status, k.reason,
+       count(*) as sales
+from treasury.sales s left join treasury.sale_checks k using (sale_id)
+where s.bucket_start >= %(from)s and s.bucket_start < %(to)s group by 1, 2, 3 order by 1""",
+        {"from": first, "to": last},
+    )
+    ev.check(
+        bool(rows) and all(r["status"] == "unverifiable" for r in rows),
+        f"all {sum(r['sales'] for r in rows)} sales in the minutes [{iso(first)}, {iso(last)}) "
+        "are unverifiable, none is fair or bad_price",
+    )
+
+
+# ------------------------------------------------------------------------------------------ T9
+def t9(ev: Evidence) -> None:
+    """Kill the checker while sales arrive: no sale lost, no second verdict, same results."""
+    s = ev.s
+    ev.section("before")
+    _sale_services_running(ev)
+    sales0 = end_offsets(s, s.topic_sales)
+    alerts0 = end_offsets(s, s.topic_price_alerts)
+    start = floor_minute(utcnow())
+
+    ev.section("kill price-checker while sales arrive")
+    sent = _send_sales(ev, [True, False] * 5, pause_s=0.5)
+    ev.compose("kill", "price-checker")
+    ev.compose("ps", "-a", "price-checker")
+    sent |= _send_sales(ev, [True, False] * 10, pause_s=3.0)  # one minute without a checker
+
+    ev.section("restart")
+    ev.compose("start", "price-checker")
+    messages = read_range(s, s.topic_sales, sales0, end_offsets(s, s.topic_sales))
+    ids = sorted({m.key().decode() for m in messages})
+    ev.log(f"   {s.topic_sales}: {len(messages)} messages, {len(ids)} different sales since start")
+    ev.check(set(sent) <= set(ids), "the drill's own sales are all on the topic")
+    rows = _verdicts(ev, ids)
+
+    ev.section("after")
+    stored = {r["sale_id"] for r in rows}
+    ev.check(stored == set(ids), f"0 of {len(ids)} sales lost")
+    ev.check(all(r["status"] for r in rows), "every sale has a verdict")
+    doubles = ev.sql(
+        "sales with more than one verdict (must be 0 rows)",
+        "select sale_id, count(*) from treasury.sale_checks group by 1 having count(*) > 1",
+    )
+    ev.check(not doubles, "no sale has two verdicts")
+    keys = _alert_keys(ev, alerts0)
+    bad = {r["sale_id"] for r in rows if r["status"] == "bad_price"}
+    ev.check(bad <= set(keys), f"all {len(bad)} bad_price verdicts are on the alerts topic")
+    ev.log(f"   alerts published more than once (allowed, same key): {len(keys) - len(set(keys))}")
+    _recheck(ev, start, floor_minute(utcnow()))
+
+
+# ------------------------------------------------------------------------------------------ T10
+def t10(ev: Evidence) -> None:
+    """Malformed and conflicting sales go to the DLQ with a reason; the checker keeps running."""
+    s = ev.s
+    inspect = ("inspect", "-f", "{{.State.StartedAt}} restarts={{.RestartCount}}")
+    ev.section("before")
+    _sale_services_running(ev)
+    container = ev.compose("ps", "-q", "price-checker").stdout.strip()
+    alive0 = ev.run(["docker", *inspect, container]).stdout
+    dlq0 = end_offsets(s, s.topic_sales_dlq)
+
+    ev.section("send")
+    [first_id] = _send_sales(ev, [False], pause_s=0)
+    stored_sql = "select sale_id, price from treasury.sales where sale_id = %(id)s"
+    first = wait_for(
+        ev, "the first version to be stored", lambda: ev.query(stored_sql, {"id": first_id}), 60
+    )[0]
+    base = make_sale(random.Random(), s.products[0], first["price"], False, utcnow())
+    good = base.sale.to_event()
+    [original] = [
+        json.loads(m.value())
+        for m in read_range(s, s.topic_sales, {0: 0}, end_offsets(s, s.topic_sales))
+        if m.key() == first_id.encode()
+    ]
+    messages: list[tuple[str, bytes]] = [
+        ("invalid_json", b'{"sale_id": "drill'),
+        ("unexpected_shape", b"[1, 2, 3]"),
+        ("schema_violation", json.dumps({**good, "price": "-1"}).encode()),
+        ("schema_violation", json.dumps({**good, "comment": "extra field"}).encode()),
+        ("unknown_product", json.dumps({**good, "product_id": "DRILL-USD"}).encode()),
+        (
+            "missing_field",
+            json.dumps({k: v for k, v in good.items() if k != "quantity"}).encode(),
+        ),
+        (
+            "bad_timestamp",
+            json.dumps({**good, "executed_at": "2026-02-30T12:00:00.000000Z"}).encode(),
+        ),
+        ("conflicting_duplicate", json.dumps({**original, "price": "1.00"}).encode()),
+    ]
+    sender = Sender(make_sink(s.kafka_bootstrap_servers, "drill-sales"))
+    for reason, value in messages:
+        sender.send(s.topic_sales, value, key=b"drill")
+        ev.log(f"   sent, expecting {reason}: {value[:110]!r}")
+    sender.flush()
+
+    ev.section("after")
+    wait_for(
+        ev,
+        f"{len(messages)} new messages on {s.topic_sales_dlq}",
+        lambda: (
+            sum(end_offsets(s, s.topic_sales_dlq).values()) - sum(dlq0.values()) >= len(messages)
+        ),
+        timeout=60,
+    )
+    time.sleep(5)  # anything unexpected would arrive now
+    got = read_range(s, s.topic_sales_dlq, dlq0, end_offsets(s, s.topic_sales_dlq))
+    reasons = []
+    for m in got:
+        reason = dict(m.headers() or []).get("error_reason", b"").decode()
+        reasons.append(reason.split(":")[0])
+        ev.log(f"   dlq @{m.offset()} error_reason={reason!r}")
+    ev.check(
+        sorted(reasons) == sorted(r for r, _ in messages),
+        f"all {len(messages)} are in the DLQ, each with the expected error_reason",
+    )
+    again = ev.sql("the first version of the conflicting sale", stored_sql, {"id": first_id})
+    ev.check(again[0]["price"] == first["price"], "the first version stays")
+    later = _send_sales(ev, [False], pause_s=0)
+    rows = _verdicts(ev, [*later, first_id])
+    ev.check(
+        len(rows) == 2 and all(r["status"] for r in rows), "later sales still get their verdict"
+    )
+    alive1 = ev.run(["docker", *inspect, container]).stdout
+    ev.check(bool(alive0) and alive0 == alive1, "price-checker kept running, without a restart")
