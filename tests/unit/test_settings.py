@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 
 from common.settings import DEFAULT_PRODUCTS, SettingsError, load_settings, parse_products
@@ -63,6 +65,60 @@ def test_dotenv_is_ignored_inside_containers(tmp_path, clean_env) -> None:
 def test_bad_integer_is_rejected() -> None:
     with pytest.raises(SettingsError, match="POSTGRES_PORT"):
         load_settings({"POSTGRES_PORT": "abc"})
+
+
+def test_sale_check_defaults() -> None:
+    s = load_settings({})
+    assert (s.topic_sales, s.topic_sales_dlq, s.topic_price_alerts, s.topic_feed_gaps) == (
+        "treasury.sales.v1",
+        "treasury.sales.dlq",
+        "treasury.price_alerts.v1",
+        "market.feed_gaps.v1",
+    )
+    assert s.sale_loss_limit_bps == Decimal("25")
+    assert (s.sale_min_trades, s.sales_interval_s, s.sales_bad_rate) == (5, 10.0, 0.05)
+    assert s.sales_seed is None
+    assert (s.sales_metrics_port, s.checker_metrics_port) == (8001, 8002)
+
+
+def test_sale_check_overrides() -> None:
+    s = load_settings(
+        {
+            "TOPIC_SALES": "a",
+            "TOPIC_SALES_DLQ": "b",
+            "TOPIC_PRICE_ALERTS": "c",
+            "TOPIC_FEED_GAPS": "d",
+            "SALE_LOSS_LIMIT_BPS": "12.5",
+            "SALE_MIN_TRADES": "3",
+            "SALES_INTERVAL_S": "2",
+            "SALES_BAD_RATE": "0",
+            "SALES_SEED": "0",
+            "SALES_METRICS_PORT": "9001",
+            "CHECKER_METRICS_PORT": "9002",
+        }
+    )
+    assert (s.topic_sales, s.topic_sales_dlq, s.topic_price_alerts, s.topic_feed_gaps) == tuple(
+        "abcd"
+    )
+    assert s.sale_loss_limit_bps == Decimal("12.5")
+    assert isinstance(s.sale_loss_limit_bps, Decimal)
+    assert (s.sale_min_trades, s.sales_interval_s, s.sales_bad_rate) == (3, 2.0, 0.0)
+    assert s.sales_seed == 0  # 0 is a seed, not "unset"
+    assert (s.sales_metrics_port, s.checker_metrics_port) == (9001, 9002)
+
+
+@pytest.mark.parametrize(
+    ("name", "raw"),
+    [
+        ("SALE_LOSS_LIMIT_BPS", "abc"),
+        ("SALE_LOSS_LIMIT_BPS", "NaN"),
+        ("SALES_BAD_RATE", "1.5"),
+        ("SALES_SEED", "x"),
+    ],
+)
+def test_bad_sale_settings_are_rejected(name: str, raw: str) -> None:
+    with pytest.raises(SettingsError, match=name):
+        load_settings({name: raw})
 
 
 def test_parse_products_strips_whitespace_and_empty_items() -> None:

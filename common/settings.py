@@ -12,6 +12,7 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 DEFAULT_PRODUCTS = ("BTC-USD", "ETH-USD", "SOL-USD")
@@ -32,6 +33,10 @@ class Settings:
     topic_trades: str
     topic_dlq: str
     topic_alerts: str
+    topic_sales: str
+    topic_sales_dlq: str
+    topic_price_alerts: str
+    topic_feed_gaps: str
     # Source
     coinbase_ws_url: str
     # S3 / SeaweedFS
@@ -69,6 +74,14 @@ class Settings:
     alert_volume_k: float
     alert_min_history: int
     alert_lookback_minutes: int
+    # Sale price check (synthetic sales, ADR-007 and ADR-008)
+    sale_loss_limit_bps: Decimal
+    sale_min_trades: int
+    sales_interval_s: float
+    sales_bad_rate: float
+    sales_seed: int | None
+    sales_metrics_port: int
+    checker_metrics_port: int
 
     @property
     def bronze_path(self) -> str:
@@ -141,6 +154,31 @@ def _float(env: Mapping[str, str], name: str, default: float) -> float:
         raise SettingsError(f"{name} must be a number, got {raw!r}") from exc
 
 
+def _decimal(env: Mapping[str, str], name: str, default: str) -> Decimal:
+    """Exact decimal setting: limits that are compared with money never pass through float."""
+    raw = env.get(name)
+    if raw is None or raw.strip() == "":
+        return Decimal(default)
+    try:
+        value = Decimal(raw.strip())
+    except InvalidOperation as exc:
+        raise SettingsError(f"{name} must be a decimal number, got {raw!r}") from exc
+    if not value.is_finite():
+        raise SettingsError(f"{name} must be finite, got {raw!r}")
+    return value
+
+
+def _rate(env: Mapping[str, str], name: str, default: float) -> float:
+    value = _float(env, name, default)
+    if not 0 <= value <= 1:
+        raise SettingsError(f"{name} must be between 0 and 1, got {value}")
+    return value
+
+
+def _optional_int(env: Mapping[str, str], name: str) -> int | None:
+    return _int(env, name, 0) if env.get(name, "").strip() else None
+
+
 def load_settings(env: Mapping[str, str] | None = None, dotenv: Path | None = None) -> Settings:
     """Build Settings from `env`.
 
@@ -160,6 +198,10 @@ def load_settings(env: Mapping[str, str] | None = None, dotenv: Path | None = No
         topic_trades=env.get("TOPIC_TRADES", "market.trades.v1"),
         topic_dlq=env.get("TOPIC_DLQ", "market.trades.dlq"),
         topic_alerts=env.get("TOPIC_ALERTS", "market.alerts.v1"),
+        topic_sales=env.get("TOPIC_SALES", "treasury.sales.v1"),
+        topic_sales_dlq=env.get("TOPIC_SALES_DLQ", "treasury.sales.dlq"),
+        topic_price_alerts=env.get("TOPIC_PRICE_ALERTS", "treasury.price_alerts.v1"),
+        topic_feed_gaps=env.get("TOPIC_FEED_GAPS", "market.feed_gaps.v1"),
         coinbase_ws_url=env.get("COINBASE_WS_URL", "wss://advanced-trade-ws.coinbase.com"),
         s3_endpoint=env.get("S3_ENDPOINT", "http://localhost:8338"),
         s3_access_key=env.get("S3_ACCESS_KEY", "lakeadmin"),
@@ -190,4 +232,11 @@ def load_settings(env: Mapping[str, str] | None = None, dotenv: Path | None = No
         alert_volume_k=_float(env, "ALERT_VOLUME_K", 3.0),
         alert_min_history=_int(env, "ALERT_MIN_HISTORY", 10),
         alert_lookback_minutes=_int(env, "ALERT_LOOKBACK_MINUTES", 120),
+        sale_loss_limit_bps=_decimal(env, "SALE_LOSS_LIMIT_BPS", "25"),
+        sale_min_trades=_int(env, "SALE_MIN_TRADES", 5),
+        sales_interval_s=_float(env, "SALES_INTERVAL_S", 10.0),
+        sales_bad_rate=_rate(env, "SALES_BAD_RATE", 0.05),
+        sales_seed=_optional_int(env, "SALES_SEED"),
+        sales_metrics_port=_int(env, "SALES_METRICS_PORT", 8001),
+        checker_metrics_port=_int(env, "CHECKER_METRICS_PORT", 8002),
     )

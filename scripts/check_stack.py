@@ -14,11 +14,21 @@ import urllib.request
 from collections.abc import Callable
 
 import psycopg
+from psycopg import sql
 
 from common.settings import Settings, load_settings
 from scripts.s3sig import signed_get
 
 DAY_MS = 86_400_000
+EXPECTED_TABLES = (
+    "public.candles_1m",
+    "public.alerts",
+    "ops.stream_progress",
+    "ops.feed_gaps",
+    "ops.planted_sales",
+    "treasury.sales",
+    "treasury.sale_checks",
+)
 
 
 class CheckFailedError(AssertionError):
@@ -37,6 +47,10 @@ def expected_topics(s: Settings) -> dict[str, tuple[int, int]]:
         s.topic_trades: (3, 7 * DAY_MS),
         s.topic_dlq: (1, 14 * DAY_MS),
         s.topic_alerts: (1, 7 * DAY_MS),
+        s.topic_sales: (1, 7 * DAY_MS),
+        s.topic_sales_dlq: (1, 14 * DAY_MS),
+        s.topic_price_alerts: (1, 7 * DAY_MS),
+        s.topic_feed_gaps: (1, 7 * DAY_MS),
     }
 
 
@@ -73,7 +87,7 @@ def check_topics(s: Settings) -> str:
     found = parse_describe(res.stdout)
     for topic, want in expected_topics(s).items():
         require(found.get(topic) == want, f"{topic}: want {want}, got {found.get(topic)}")
-    return "3 topics with expected partitions and retention"
+    return f"{len(expected_topics(s))} topics with expected partitions and retention"
 
 
 def check_bucket(s: Settings) -> str:
@@ -97,7 +111,7 @@ def check_tables(s: Settings) -> str:
     with psycopg.connect(s.postgres_dsn, connect_timeout=5) as conn:
         tables = conn.execute(
             "select table_schema || '.' || table_name from information_schema.tables "
-            "where table_schema in ('public','ops') order by 1"
+            "where table_schema in ('public','ops','treasury') order by 1"
         ).fetchall()
         hyper = conn.execute(
             "select hypertable_name from timescaledb_information.hypertables"
@@ -105,11 +119,21 @@ def check_tables(s: Settings) -> str:
         role = conn.execute("select rolname from pg_roles where rolname = 'grafana_ro'").fetchall()
     tables_l = [t[0] for t in tables]
     print(f"tables={tables_l} hypertables={[h[0] for h in hyper]} roles={[r[0] for r in role]}")
-    for t in ("public.candles_1m", "public.alerts", "ops.stream_progress"):
+    for t in EXPECTED_TABLES:
         require(t in tables_l, f"missing table {t}")
     require(("candles_1m",) in hyper, "candles_1m is not a hypertable")
     require(role, "role grafana_ro missing")
-    return "tables, hypertable and grafana_ro exist"
+    with psycopg.connect(
+        host=s.postgres_host,
+        port=s.postgres_port,
+        dbname=s.postgres_db,
+        user="grafana_ro",
+        password=s.grafana_db_password,
+        connect_timeout=5,
+    ) as conn:
+        for t in EXPECTED_TABLES:
+            conn.execute(sql.SQL("select 1 from {} limit 1").format(sql.Identifier(*t.split("."))))
+    return f"{len(EXPECTED_TABLES)} tables readable by grafana_ro, candles_1m is a hypertable"
 
 
 def _get_json(url: str, auth: tuple[str, str] | None = None) -> object:

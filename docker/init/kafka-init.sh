@@ -19,6 +19,10 @@ create() {
 create "$TOPIC_TRADES" 3 $((7 * DAY_MS))
 create "$TOPIC_DLQ"    1 $((14 * DAY_MS))
 create "$TOPIC_ALERTS" 1 $((7 * DAY_MS))
+create "$TOPIC_SALES"        1 $((7 * DAY_MS))
+create "$TOPIC_SALES_DLQ"    1 $((14 * DAY_MS))
+create "$TOPIC_PRICE_ALERTS" 1 $((7 * DAY_MS))
+create "$TOPIC_FEED_GAPS"    1 $((7 * DAY_MS))
 
 "$BIN/kafka-topics.sh" --bootstrap-server "$BOOTSTRAP" --describe --exclude-internal
 echo "kafka-init: done"

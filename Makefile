@@ -14,7 +14,7 @@ TO      ?=
 S       ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint format test test-unit check-bronze ui up down reset ps logs record producer stream drill drills drills-report measure replay
+.PHONY: help install lint format test test-unit check-bronze ui up migrate down reset ps logs record producer stream drill drills drills-report measure replay
 
 help:
 	@echo Usage: make TARGET
@@ -25,9 +25,10 @@ help:
 	@echo   test        all tests inside the Spark image - integration needs make up
 	@echo   check-bronze  bronze row count, offsets, duplicates and gaps
 	@echo   up          start infra stack and wait until healthy - M1
+	@echo   migrate     add the version 2 tables to an existing database - safe to repeat
 	@echo   ui          start Kafka UI - opt-in to save memory
 	@echo   down        stop the stack
-	@echo   reset       stop the stack AND delete volumes - needed after editing sql/init
+	@echo   reset       stop the stack AND delete volumes - deletes all recorded data
 	@echo   ps          show service status
 	@echo   logs        follow logs, optionally S=service
 	@echo   record      record MIN minutes of raw WebSocket messages to the fixture - M1
@@ -63,6 +64,9 @@ check-bronze:
 # ---------------------------------------------------------------- stack
 up:
 	uv run python -m scripts.stack up --compose "$(COMPOSE)"
+
+migrate:
+	uv run python -m scripts.migrate
 
 ui:
 	$(COMPOSE) --profile ui up -d kafka-ui

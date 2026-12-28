@@ -52,7 +52,7 @@ select = [
 ignore = ["N812"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["common", "producer", "streaming", "scripts"]
+known-first-party = ["common", "producer", "streaming", "scripts", "treasury"]
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]

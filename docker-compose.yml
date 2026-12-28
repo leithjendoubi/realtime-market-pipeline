@@ -105,6 +105,10 @@ services:
       TOPIC_TRADES: ${TOPIC_TRADES:-market.trades.v1}
       TOPIC_DLQ: ${TOPIC_DLQ:-market.trades.dlq}
       TOPIC_ALERTS: ${TOPIC_ALERTS:-market.alerts.v1}
+      TOPIC_SALES: ${TOPIC_SALES:-treasury.sales.v1}
+      TOPIC_SALES_DLQ: ${TOPIC_SALES_DLQ:-treasury.sales.dlq}
+      TOPIC_PRICE_ALERTS: ${TOPIC_PRICE_ALERTS:-treasury.price_alerts.v1}
+      TOPIC_FEED_GAPS: ${TOPIC_FEED_GAPS:-market.feed_gaps.v1}
       KAFKA_HEAP_OPTS: -Xmx128m
     volumes:
       - ./docker/init/kafka-init.sh:/init/kafka-init.sh:ro
@@ -181,7 +185,7 @@ services:
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana_ro}
       TZ: UTC
     volumes:
-      # Runs only on an empty volume: after editing sql/init/*, run `make reset`.
+      # Runs only on an empty volume. `make migrate` applies 003_treasury.sql to an existing one.
       - ./sql/init:/docker-entrypoint-initdb.d:ro
       - timescale-data:/var/lib/postgresql/data
     healthcheck:
