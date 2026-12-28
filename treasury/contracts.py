@@ -96,8 +96,11 @@ def feed_gap_validator() -> Draft202012Validator:
 def _load(raw: bytes | None, validator: Draft202012Validator) -> dict[str, Any]:
     try:
         event = json.loads((raw or b"").decode("utf-8"), parse_float=Decimal)
-    except ValueError as exc:  # covers JSONDecodeError and UnicodeDecodeError
-        raise ContractError(INVALID_JSON, str(exc)) from exc
+    except (ValueError, ArithmeticError, RecursionError) as exc:
+        # ValueError: bad JSON or bad UTF-8. ArithmeticError: a number like 1e999999999999999999999.
+        # RecursionError: thousands of nested brackets. Any of them left uncaught would crash the
+        # checker again after every restart, because the message is still there.
+        raise ContractError(INVALID_JSON, f"{type(exc).__name__}: {exc}") from exc
     if not isinstance(event, dict):
         raise ContractError(UNEXPECTED_SHAPE, f"message is {type(event).__name__}, not an object")
     problem = validation_error(validator, event)

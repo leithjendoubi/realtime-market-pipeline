@@ -87,12 +87,17 @@ def test_every_sale_field_is_required(field: str) -> None:
         (b"\xff\xfe", "invalid_json"),
         (None, "invalid_json"),
         (b"[]", "unexpected_shape"),
+        (b"NaN", "unexpected_shape"),
+        (b"[" * 200_000, "invalid_json"),  # RecursionError in the JSON parser
+        (b'{"price":1e99999999999999999999999}', "invalid_json"),  # decimal.InvalidOperation
+        (b'{"sale_id":"\\ud800"}', "missing_field"),
     ],
 )
 def test_unreadable_messages(value: bytes | None, reason: str) -> None:
     with pytest.raises(ContractError) as err:
         parse_sale(value, VALIDATOR)
     assert err.value.reason == reason
+    str(err.value).encode()  # must fit into a Kafka header
 
 
 def test_feed_gap() -> None:
