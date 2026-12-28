@@ -21,8 +21,14 @@
 Live trades from the **Coinbase WebSocket** flow through **Kafka** into two **Spark Structured Streaming**
 jobs. One keeps every raw event in **Delta Lake** for replay; the other builds **1-minute candles, VWAP
 and alerts** in **TimescaleDB**. **Grafana** shows the market and the health of the pipeline itself.
-The whole stack runs on one laptop in Docker, and it was **killed on purpose six ways** to prove that it
-neither loses nor duplicates data.
+The whole stack runs on one laptop in Docker, and **six scripted failure drills** show what it survives and
+what it doesn't:
+
+- **After a trade reaches Kafka**, killing the candles job or restarting the broker lost nothing and
+  duplicated nothing.
+- **Trades made while the producer is down can be lost.** On reconnect Coinbase re-sends only the last 100
+  trades per pair. Freezing the producer for 2 minutes lost more than 1,000 BTC-USD trades by my estimate
+  ([evidence](docs/drills/T2.txt)).
 
 <img src="docs/img/key-numbers.svg" alt="p50 latency 5.9 s, 6/6 failure drills passed, 0 diff rows on replay, 3 commands from clone to dashboard" width="100%">
 
@@ -44,7 +50,7 @@ latency p50/p95 and producer reconnects.
 | Component | What it does |
 |---|---|
 | **Producer** | Validates against JSON Schema, drops re-sent `trade_id`s, and writes idempotently (`acks=all`, keyed by `product_id`). Bad input goes to a DLQ, never crashes it. |
-| **`bronze_ingest`** | Appends every raw event to Delta Lake on SeaweedFS (S3), partitioned by date. |
+| **`bronze_ingest`** | Appends every raw event to Delta Lake on SeaweedFS (S3-compatible storage in Docker, not AWS), partitioned by date. |
 | **`candles_1m`** | Event-time 1-minute windows, 30 s watermark, exact-decimal VWAP, upserted into TimescaleDB in one transaction per micro-batch, plus alert rules. |
 | **`replay_batch`** | Recomputes candles from bronze with the same `build_candles()` and diffs every column against the live table. |
 
@@ -78,7 +84,7 @@ Then open **Grafana at <http://localhost:3030>** (admin / admin).
 | Kafka UI (after `make ui`) | `:8090` |
 
 ```bash
-make test-unit                     # host-only unit tests (CI)
+make test-unit                     # host-only unit tests
 make test                          # everything incl. Spark + integration, inside the Spark image
 make drill T=T1                    # one failure drill, evidence → docs/drills/T1.txt
 make replay FROM=2026-12-11T06:00:00Z TO=2026-12-11T07:00:00Z
@@ -90,13 +96,15 @@ Spark never runs on the host; it runs in its own image ([ADR-002](docs/decisions
 
 ## Failure drills
 
-Each drill is a script (`make drill T=T1`) that breaks something on the live stack and saves its
-evidence to [docs/drills/](docs/drills/). **All six passed on 2026-12-12** ([full report](docs/drills.md)).
+Each drill is a script (`make drill T=T1`) that runs against the live stack and saves its evidence to
+[docs/drills/](docs/drills/). Three stop a component (T1, T2, T5), two send bad or late events (T3, T4) and
+one recomputes an hour from raw data (T6). **All six behaved as designed on 2026-12-12**
+([full report](docs/drills.md)); for T2 the design is that the gap is visible, not that it is filled.
 
-| | Drill | What was broken | Result |
+| | Drill | What was done | Result |
 |:-:|---|---|---|
 | ✅ | **T1** | `kill` the candles job mid-batch | resumed from checkpoint; 0 duplicate candles, 0 missing minutes, replay = live |
-| ✅ | **T2** | producer frozen 2 min | reconnect logged with `gap_s=132.6`; lag back to 0 |
+| ✅ | **T2** | producer frozen 2 min | reconnect logged with `gap_s=132.6`; lag back to 0; **more than 1,000 BTC-USD trades lost** (estimate: 132 s at the rate of the minutes around it, minus the 58 recovered) |
 | ✅ | **T3** | 8 malformed messages | all 8 in the DLQ with `error_reason`; candles kept updating |
 | ✅ | **T4** | events 20 s and 5 min late | 20 s counted; 5 min dropped and counted (`numRowsDroppedByWatermark` = 1) |
 | ✅ | **T5** | Kafka broker restart | 0 delivery failures; bronze 0 duplicate / 0 missing offsets; replay = live |

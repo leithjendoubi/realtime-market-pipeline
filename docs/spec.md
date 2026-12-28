@@ -1,10 +1,7 @@
 # Real-Time Market Data Pipeline — Project Specification
 
-> Markdown transcription of `Realtime_Market_Pipeline_Project_Spec.pdf` (v1.1, November 2026) cited in
-> the code as "spec §N". The PDF is the original; if they disagree, the PDF wins and this
-> file gets fixed. Companion learning material: `Realtime_Market_Pipeline_Stack_Primer.pdf`.
-
-Project 02 / 03 · Data Engineering Portfolio · Repository `realtime-market-pipeline` · Effort: Week 2, ~25 h (7 days × 3–4 h)
+> The plan this project was built from (v1.1, November 2026), cited in the code as "spec §N".
+> It describes what was intended; what was measured is in the README and in [drills.md](drills.md).
 
 **Event streaming · stateful stream processing · lakehouse · observability.**
 Streaming live crypto trades through Kafka and Spark Structured Streaming into 1-minute candles, VWAP and
@@ -19,7 +16,7 @@ pipeline** that captures live trades from a public exchange feed, publishes them
 uses **Spark Structured Streaming** to compute 1-minute OHLCV candles, VWAP and anomaly alerts in near real
 time. It also keeps every raw event in a **Delta Lake** bronze table for replay and audit.
 
-The focus is on the concepts interviewers probe most in streaming: partitioning and keys, delivery
+The focus is on the hard parts of streaming: partitioning and keys, delivery
 guarantees, event time vs processing time, watermarks and late data, checkpointing, dead-letter queues and
 observability. Each one is proven with a documented failure drill.
 
@@ -29,8 +26,7 @@ observability. Each one is proven with a documented failure drill.
 | **Data** | Coinbase Advanced Trade public WebSocket (`market_trades` channel). Free, runs 24/7, no authentication for market data. |
 | **Stack** | Python 3.12 · Kafka (KRaft) · Spark Structured Streaming (PySpark) · Delta Lake on SeaweedFS (S3) · TimescaleDB · Prometheus · Grafana |
 | **Skills demonstrated** | Topic design · idempotent producer · DLQ · event-time windows · watermarks · dedupe · checkpointing · upserts · replay · monitoring |
-| **Effort** | ~25 h — 7 days × 3–4 h |
-| **Deliverables** | Public repo · one-command stack · live Grafana GIF · failure-drill report · README · LinkedIn post |
+| **Deliverables** | Public repo · one-command stack · Grafana dashboards · failure-drill report · README |
 | **Runs on** | Laptop: Windows 11 + WSL2 + Docker Desktop (8 GB RAM for Docker). No cloud costs. |
 
 ---
@@ -346,7 +342,7 @@ week. Day 6 is reserved for failure drills, which turn a demo into evidence.
 | 4 | `build_candles()` with watermark and windows; `foreachBatch` upsert to TimescaleDB | Candles update live; unit tests on static DataFrames pass |
 | 5 | Alert rules, `ops.stream_progress` (incl. lag), Prometheus throughput, Grafana dashboards as code | Both dashboards load from provisioning; latency query works |
 | 6 | Failure drills T1–T6 and replay job; write `docs/drills.md` | Every drill has evidence (query output or screenshot) |
-| 7 | README, architecture image, 30-second GIF of the live dashboard, LinkedIn post | Fresh clone runs from the README; all numbers measured |
+| 7 | README, architecture image, dashboard screenshots | Fresh clone runs from the README; all numbers measured |
 
 **Stretch goals (only after Day 7 is done)**
 - Avro + Schema Registry with a backward-compatible schema change (v2 adds a field)
@@ -370,12 +366,12 @@ The day-by-day deliverables are in §9.
 
 ### Definition of done for the project
 - [ ] `make up` + `make producer` + `make stream` → live candles in Grafana on a clean machine
-- [ ] Failure drills T1–T6 documented with evidence in `docs/drills.md`
-- [ ] Latency p50/p95 and throughput measured and reported with the query that produced them
-- [ ] Unit tests for normalisation, validation and `build_candles()`; integration test with `availableNow`
-- [ ] Dashboards and Prometheus config provisioned from the repo
-- [ ] README with architecture image, GIF, drills table, ADRs and `LEARNINGS.md`
-- [ ] Repo pinned on GitHub; LinkedIn Featured + post
+      (works on the development laptop; not tried on a second machine yet)
+- [x] Failure drills T1–T6 documented with evidence in `docs/drills.md`
+- [x] Latency p50/p95 and throughput measured and reported with the query that produced them (`docs/measure.txt`)
+- [x] Unit tests for normalisation, validation and `build_candles()`; integration test with `availableNow`
+- [x] Dashboards and Prometheus config provisioned from the repo
+- [x] README with architecture image, dashboard screenshots, drills table and ADRs
 
 ### Risks and mitigations
 

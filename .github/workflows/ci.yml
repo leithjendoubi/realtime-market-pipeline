@@ -34,3 +34,28 @@ jobs:
 
       - name: Unit tests
         run: make test-unit
+
+  # Same command as on a laptop: every test, including the Spark jobs, inside the Spark image against
+  # real Kafka and TimescaleDB containers.
+  spark-and-integration:
+    needs: lint-and-unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build the Spark image
+        run: |
+          cp .env.example .env
+          docker compose --profile tools build spark-tools
+
+      - name: Spark and integration tests
+        run: make test
+
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose --profile tools logs --tail 100
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose --profile tools down -v
