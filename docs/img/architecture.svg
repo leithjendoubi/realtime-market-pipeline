@@ -1,14 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="620" viewBox="0 0 1280 620" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="824" viewBox="0 0 1280 824" role="img" aria-labelledby="t d">
 <title id="t">Architecture</title>
-<desc id="d">Coinbase WebSocket to a Python producer, into Kafka topics, read by two Spark Structured Streaming jobs that write raw events to Delta Lake on SeaweedFS and 1-minute candles and alerts to TimescaleDB, shown in Grafana with Prometheus metrics. A batch replay job recomputes candles from Delta and diffs them against the live table.</desc>
+<desc id="d">Coinbase WebSocket to a Python producer, into Kafka topics, read by two Spark Structured Streaming jobs that write raw events to Delta Lake on SeaweedFS and 1-minute candles and alerts to TimescaleDB, shown in Grafana with Prometheus metrics. A batch replay job recomputes candles from Delta and diffs them against the live table. A sales generator writes synthetic sales and a price checker compares each one with the VWAP of its minute.</desc>
 <defs>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#94a3b8"/></marker>
 <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#f43f5e"/></marker>
 <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c084fc"/></marker>
 <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#fff" stroke-opacity="0.035"/></pattern>
 </defs>
-<rect width="1280" height="620" rx="18" fill="#0b1020"/>
-<rect width="1280" height="620" rx="18" fill="url(#grid)"/>
+<rect width="1280" height="824" rx="18" fill="#0b1020"/>
+<rect width="1280" height="824" rx="18" fill="url(#grid)"/>
 <text x="90.0" y="48" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.6" fill="#60a5fa">SOURCE</text>
 <text x="285.0" y="48" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.6" fill="#2dd4bf">INGEST</text>
 <text x="510.0" y="48" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.6" fill="#fb923c">KAFKA 4.3 · KRAFT</text>
@@ -106,17 +106,61 @@
 <text x="1156" y="251" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f1f5f9">Grafana</text>
 <text x="1156" y="272" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">Market</text>
 <text x="1156" y="290" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">Pipeline health</text>
-<text x="1156" y="308" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">provisioned</text>
+<text x="1156" y="308" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">Sale price check</text>
 </g>
 <g><rect x="1140" y="405" width="120" height="85" rx="12" fill="#111a2e" stroke="#e6522c" stroke-opacity="0.85" stroke-width="1.5"/>
 <rect x="1140" y="417" width="4" height="61" rx="2" fill="#e6522c"/>
 <text x="1156" y="431" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f1f5f9">Prometheus</text>
 <text x="1156" y="452" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">kafka-exporter</text>
-<text x="1156" y="470" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">+ producer</text>
+<text x="1156" y="470" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">+ Python services</text>
 </g>
+<rect x="20" y="528" width="1240" height="196" rx="16" fill="#34d399" fill-opacity="0.04" stroke="#34d399" stroke-opacity="0.35" stroke-dasharray="4 5"/>
+<text x="36" y="552" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.6" fill="#34d399">SALE PRICE CHECK</text>
+<text x="36" y="574" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">sales are synthetic,</text>
+<text x="36" y="592" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">market prices are real</text>
+<path d="M370 632 L430 632" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M588 632 L680 632" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M848 632 L918 632" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M1090 632 C 1115 632, 1112 330, 1138 330" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M430 226 C 378 240, 385 450, 260 578" fill="none" stroke="#64748b" stroke-width="1.8" stroke-dasharray="5 5" marker-end="url(#a)"/>
+<path d="M345 342 C 350 500, 480 470, 500 578" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="270" y="512" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#94a3b8">latest price</text>
+<text x="505" y="522" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#94a3b8">feed gaps</text>
+<path d="M1005 342 C 1005 540, 880 560, 850 600" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="1045" y="515" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#94a3b8">final minutes</text>
+<g><rect x="200" y="580" width="170" height="105" rx="12" fill="#111a2e" stroke="#34d399" stroke-opacity="0.85" stroke-width="1.5"/>
+<rect x="200" y="592" width="4" height="81" rx="2" fill="#34d399"/>
+<text x="216" y="606" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f1f5f9">sales-generator</text>
+<text x="216" y="627" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">Python service</text>
+<text x="216" y="645" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">market price - spread</text>
+<text x="216" y="663" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">some planted as bad</text>
+</g>
+<g><rect x="432" y="580" width="156" height="105" rx="12" fill="#111a2e" stroke="#fb923c" stroke-opacity="0.85" stroke-width="1.5"/>
+<rect x="432" y="592" width="4" height="81" rx="2" fill="#fb923c"/>
+<text x="448" y="606" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f1f5f9">treasury topics</text>
+<text x="448" y="627" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">sales.v1 · sales.dlq</text>
+<text x="448" y="645" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">price_alerts.v1</text>
+<text x="448" y="663" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">market.feed_gaps.v1</text>
+</g>
+<g><rect x="682" y="580" width="166" height="105" rx="12" fill="#111a2e" stroke="#34d399" stroke-opacity="0.85" stroke-width="1.5"/>
+<rect x="682" y="592" width="4" height="81" rx="2" fill="#34d399"/>
+<text x="698" y="606" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f1f5f9">price-checker</text>
+<text x="698" y="627" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">waits for final minute</text>
+<text x="698" y="645" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">fair · bad_price ·</text>
+<text x="698" y="663" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">unverifiable</text>
+</g>
+<g><rect x="920" y="580" width="170" height="105" rx="12" fill="#111a2e" stroke="#facc15" stroke-opacity="0.85" stroke-width="1.5"/>
+<rect x="920" y="592" width="4" height="81" rx="2" fill="#facc15"/>
+<text x="936" y="606" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f1f5f9">treasury tables</text>
+<text x="936" y="627" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">sales · sale_checks</text>
+<text x="936" y="645" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">ops.feed_gaps</text>
+<text x="936" y="663" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">one verdict per sale</text>
+</g>
+<g transform="translate(0 204)">
 <text x="24" y="548" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.6" fill="#64748b">DELIVERY GUARANTEES</text>
 <g transform="translate(24 562)"><rect width="250" height="32" rx="16" fill="#111a2e" stroke="#1e293b"/><circle cx="16" cy="16" r="4.5" fill="#2dd4bf"/><text x="28" y="20.5" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5"><tspan font-weight="700" fill="#e2e8f0">producer → Kafka</tspan><tspan fill="#94a3b8" dx="8">exactly-once</tspan></text></g>
 <g transform="translate(286.4 562)"><rect width="317" height="32" rx="16" fill="#111a2e" stroke="#1e293b"/><circle cx="16" cy="16" r="4.5" fill="#f87171"/><text x="28" y="20.5" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5"><tspan font-weight="700" fill="#e2e8f0">Kafka → Spark</tspan><tspan fill="#94a3b8" dx="8">exactly-once (checkpoint)</tspan></text></g>
 <g transform="translate(615.7 562)"><rect width="228" height="32" rx="16" fill="#111a2e" stroke="#1e293b"/><circle cx="16" cy="16" r="4.5" fill="#38bdf8"/><text x="28" y="20.5" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5"><tspan font-weight="700" fill="#e2e8f0">Spark → Delta</tspan><tspan fill="#94a3b8" dx="8">exactly-once</tspan></text></g>
 <g transform="translate(855.3000000000001 562)"><rect width="439" height="32" rx="16" fill="#111a2e" stroke="#1e293b"/><circle cx="16" cy="16" r="4.5" fill="#facc15"/><text x="28" y="20.5" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="12.5"><tspan font-weight="700" fill="#e2e8f0">Spark → TimescaleDB</tspan><tspan fill="#94a3b8" dx="8">effectively-once (idempotent upsert)</tspan></text></g>
+</g>
 </svg>
