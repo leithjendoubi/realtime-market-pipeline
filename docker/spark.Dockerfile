@@ -39,5 +39,6 @@ COPY common ./common
 COPY streaming ./streaming
 COPY scripts ./scripts
 COPY producer ./producer
+COPY treasury ./treasury
 
 CMD ["python", "-c", "print('specify a job, e.g. python -m streaming.jobs.bronze_ingest')"]
