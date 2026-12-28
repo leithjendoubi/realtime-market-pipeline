@@ -1,0 +1,84 @@
+# Calibration of SALE_LOSS_LIMIT_BPS on normal (not planted) synthetic sales
+command: python -m scripts.calibrate_sales --from 2026-12-28T01:00:00Z --to 2026-12-28T03:12:00Z --limit 25
+window: 2.20 h, limit checked: 25 bps, minimum trades: 5
+
+== sales in the window
+select count(*) filter (where p.planted_bad) as planted_bad,
+       count(*) filter (where not p.planted_bad) as normal,
+       count(*) filter (where not p.planted_bad and k.sale_id is null) as normal_pending,
+       min(s.executed_at) as first_sale, max(s.executed_at) as last_sale
+from treasury.sales s join ops.planted_sales p using (sale_id)
+left join treasury.sale_checks k using (sale_id)
+where s.executed_at >= %(from)s and s.executed_at < %(to)s
+=>
+planted_bad  normal  normal_pending                        first_sale                         last_sale
+          0    2100               0  2026-12-28 01:00:01.208182+00:00  2026-12-28 03:11:59.158144+00:00
+
+== loss_bps of judged normal sales
+with normal as (
+  select s.product_id, k.status, k.reason, k.loss_bps, k.market_trade_count
+  from treasury.sales s
+  join treasury.sale_checks k using (sale_id)
+  join ops.planted_sales p using (sale_id)
+  where not p.planted_bad and s.executed_at >= %(from)s and s.executed_at < %(to)s
+)
+select coalesce(product_id, 'all') as product,
+       count(*) as sales,
+       percentile_disc(0.5) within group (order by loss_bps) as median,
+       percentile_disc(0.95) within group (order by loss_bps) as p95,
+       percentile_disc(0.99) within group (order by loss_bps) as p99,
+       min(loss_bps) as min, max(loss_bps) as max,
+       count(*) filter (where loss_bps > %(limit)s) as over_limit
+from normal where status <> 'unverifiable'
+group by rollup (product_id) order by grouping(product_id), 1
+=>
+product  sales  median     p95      p99       min      max  over_limit
+BTC-USD    649  2.0445  7.3059  10.4152  -20.3140  16.5341           0
+ETH-USD    662  2.4136  8.3046  11.8910  -15.5251  15.5180           0
+SOL-USD    640  1.3050  8.0230  13.0004  -12.3938  20.8810           0
+    all   1951  1.9535  7.9236  11.7761  -20.3140  20.8810           0
+
+== normal sales that other limits would flag
+with normal as (
+  select s.product_id, k.status, k.reason, k.loss_bps, k.market_trade_count
+  from treasury.sales s
+  join treasury.sale_checks k using (sale_id)
+  join ops.planted_sales p using (sale_id)
+  where not p.planted_bad and s.executed_at >= %(from)s and s.executed_at < %(to)s
+)
+select l.limit_bps, count(n.loss_bps) filter (where n.loss_bps > l.limit_bps) as flagged,
+       count(n.loss_bps) as judged
+from unnest(array[5, 10, 15, 20, 25, 30, 40, 50]::numeric[]) l(limit_bps)
+cross join normal n group by 1 order by 1
+=>
+limit_bps  flagged  judged
+        5      396    1951
+       10       42    1951
+       15        6    1951
+       20        1    1951
+       25        0    1951
+       30        0    1951
+       40        0    1951
+       50        0    1951
+
+== market trades in the minute of the sale, and unverifiable sales
+with normal as (
+  select s.product_id, k.status, k.reason, k.loss_bps, k.market_trade_count
+  from treasury.sales s
+  join treasury.sale_checks k using (sale_id)
+  join ops.planted_sales p using (sale_id)
+  where not p.planted_bad and s.executed_at >= %(from)s and s.executed_at < %(to)s
+)
+select product_id as product, count(*) as sales,
+       count(*) filter (where reason = 'thin_market') as thin_market,
+       count(*) filter (where reason = 'no_candle') as no_candle,
+       count(*) filter (where reason = 'feed_gap') as feed_gap,
+       min(market_trade_count) as min_trades,
+       percentile_disc(0.05) within group (order by market_trade_count) as p05_trades,
+       percentile_disc(0.5) within group (order by market_trade_count) as median_trades
+from normal group by 1 order by 1
+=>
+product  sales  thin_market  no_candle  feed_gap  min_trades  p05_trades  median_trades
+BTC-USD    701            0          0        52         301         490            898
+ETH-USD    710            0          0        48          49          83            143
+SOL-USD    689            0          0        49          40          50             70
