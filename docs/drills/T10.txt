@@ -1,0 +1,55 @@
+# Drill T10: send malformed and conflicting sales
+started 2026-12-28T03:45:41Z
+
+== before  [2026-12-28T03:45:41Z]
+$ docker compose ps --format {{.Service}} {{.State}} {{.Status}} sales-generator price-checker
+   price-checker running Up 37 seconds (healthy)
+   sales-generator running Up 13 minutes (healthy)
+   (exit 0)
+PASS sales-generator and price-checker are running
+$ docker compose ps -q price-checker
+   328b388dbd155581bb16c2820c338e884a1cd30968f070b32757671dcd1d42c8
+   (exit 0)
+$ docker inspect -f {{.State.StartedAt}} restarts={{.RestartCount}} 328b388dbd155581bb16c2820c338e884a1cd30968f070b32757671dcd1d42c8
+   2026-12-28T03:45:03.762422741Z restarts=0
+   (exit 0)
+
+== send  [2026-12-28T03:45:41Z]
+   sent 1 synthetic sales, 0 of them planted as bad
+   waited 5s for: the first version to be stored
+   sent, expecting invalid_json: b'{"sale_id": "drill'
+   sent, expecting unexpected_shape: b'[1, 2, 3]'
+   sent, expecting schema_violation: b'{"schema_version": 1, "sale_id": "sale-1798429547355-25da212f", "broker_id": "demo-broker", "product_id": "BTC'
+   sent, expecting schema_violation: b'{"schema_version": 1, "sale_id": "sale-1798429547355-25da212f", "broker_id": "demo-broker", "product_id": "BTC'
+   sent, expecting unknown_product: b'{"schema_version": 1, "sale_id": "sale-1798429547355-25da212f", "broker_id": "demo-broker", "product_id": "DRI'
+   sent, expecting missing_field: b'{"schema_version": 1, "sale_id": "sale-1798429547355-25da212f", "broker_id": "demo-broker", "product_id": "BTC'
+   sent, expecting bad_timestamp: b'{"schema_version": 1, "sale_id": "sale-1798429547355-25da212f", "broker_id": "demo-broker", "product_id": "BTC'
+   sent, expecting conflicting_duplicate: b'{"schema_version": 1, "sale_id": "sale-1798429542249-67419c43", "broker_id": "demo-broker", "product_id": "BTC'
+
+== after  [2026-12-28T03:45:48Z]
+   waited 5s for: 8 new messages on treasury.sales.dlq
+   dlq @8 error_reason='invalid_json: JSONDecodeError: Unterminated string starting at: line 1 column 13 (char 12)'
+   dlq @9 error_reason='unexpected_shape: message is list, not an object'
+   dlq @10 error_reason="schema_violation: price: '-1' fails pattern"
+   dlq @11 error_reason="schema_violation: <root>: '<object>' fails additionalProperties"
+   dlq @12 error_reason="unknown_product: product_id 'DRILL-USD' not in PRODUCTS"
+   dlq @13 error_reason="missing_field: 'quantity' is a required property"
+   dlq @14 error_reason="bad_timestamp: executed_at: '2026-02-30T12:00:00.000000Z' is not a date"
+   dlq @15 error_reason='conflicting_duplicate: sale-1798429542249-67419c43 was already stored with different content'
+PASS all 8 are in the DLQ, each with the expected error_reason
+-- the first version of the conflicting sale
+select sale_id, price from treasury.sales where sale_id = %(id)s
+   params: {id=sale-1798429542249-67419c43}
+=> 1 rows
+   {sale_id=sale-1798429542249-67419c43, price=48493.3574048000}
+PASS the first version stays
+   sent 1 synthetic sales, 0 of them planted as bad
+   waited 41s for: a verdict for each of 2 sales
+PASS later sales still get their verdict
+$ docker inspect -f {{.State.StartedAt}} restarts={{.RestartCount}} 328b388dbd155581bb16c2820c338e884a1cd30968f070b32757671dcd1d42c8
+   2026-12-28T03:45:03.762422741Z restarts=0
+   (exit 0)
+PASS price-checker kept running, without a restart
+
+finished 2026-12-28T03:46:39Z
+RESULT T10 PASS 5/5
