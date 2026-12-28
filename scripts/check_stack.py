@@ -136,8 +136,12 @@ def check_tables(s: Settings) -> str:
     return f"{len(EXPECTED_TABLES)} tables readable by grafana_ro, candles_1m is a hypertable"
 
 
-def _get_json(url: str, auth: tuple[str, str] | None = None) -> object:
-    req = urllib.request.Request(url)
+def _get_json(url: str, auth: tuple[str, str] | None = None, body: object = None) -> object:
+    """GET, or POST `body` as JSON if there is one."""
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data)
+    if data:
+        req.add_header("Content-Type", "application/json")
     if auth:
         token = base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode()
         req.add_header("Authorization", f"Basic {token}")
