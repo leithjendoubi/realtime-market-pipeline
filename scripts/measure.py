@@ -6,7 +6,7 @@
 The window is [from, to): by default the last --minutes up to now; a fixed window makes a number
 reproducible, e.g. a clean hour without failure drills in it.
 
-Numbers in README/LinkedIn come only from this output.
+Numbers in the README come only from this output.
 """
 
 from __future__ import annotations

@@ -72,7 +72,7 @@
   <text x="62" y="206" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="52" font-weight="800" fill="#60a5fa" letter-spacing="-1">-pipeline</text>
 
   <text x="64" y="248" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="19" fill="#cbd5e1">Live crypto trades → 1-minute candles, VWAP and alerts,</text>
-  <text x="64" y="274" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="19" fill="#cbd5e1">killed on purpose six ways: no lost or duplicated data.</text>
+  <text x="64" y="274" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="19" fill="#cbd5e1">with six scripted failure drills and their evidence.</text>
 
   <!-- stack chips -->
   <g font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600">
