@@ -1,0 +1,86 @@
+@font-face { font-family: 'Special Gothic'; src: url(fonts/special-gothic.woff2) format('woff2'); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: 'Special Gothic Expanded One'; src: url(fonts/special-gothic-expanded-one.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: 'Routed Gothic'; src: url(fonts/routed-gothic.ttf) format('truetype'); font-display: swap; }
+
+:root {
+  color-scheme: light;
+  --panel: #BCD8CA;
+  --ink: #10211B;
+  --plate: #FFFFFF;
+  --loss: #CE270E; /* only for money lost; as text only from 24px */
+  --loss-zone: #F4D3CA;
+  --text: 'Special Gothic', 'Franklin Gothic Medium', sans-serif;
+  --display: 'Special Gothic Expanded One', 'Special Gothic', sans-serif;
+  --drafting: 'Routed Gothic', 'Special Gothic', sans-serif;
+  --edge: clamp(20px, 3.4vw, 48px);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--panel); color: var(--ink); font: 17px/1.5 var(--text); }
+p { margin: 0; text-wrap: pretty; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+[hidden] { display: none !important; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+#side { display: flex; flex-direction: column; gap: 32px; min-width: 0; padding: 40px 20px 36px var(--edge); }
+
+h1 { max-width: 380px; margin: 0; font: 400 clamp(42px, 14.6vw, 60px)/1.02 var(--display); letter-spacing: -0.015em; }
+
+/* The sentence is the form */
+form { font-size: clamp(22px, 7.2vw, 28px); line-height: 58px; }
+.part { display: block; white-space: nowrap; }
+input, select { height: 46px; margin: 0 4px; border: 0; border-radius: 3px; background: var(--plate); color: var(--ink); font: inherit; line-height: 46px; }
+input { padding: 0 12px; max-width: 10em; }
+select { padding: 0 8px; cursor: pointer; }
+#coin { margin-left: 0; }
+#amount { width: 3em; max-width: 6em; }
+#price { width: 6.4em; }
+form button { display: block; height: 52px; margin-top: 22px; padding: 0 24px; border: 0; border-radius: 3px; background: var(--ink); color: var(--plate); font: 600 18px/1 var(--text); cursor: pointer; }
+
+/* The answer */
+#lead { font-size: 24px; font-weight: 500; line-height: 28px; }
+#big { width: max-content; font: 400 78px/1.08 var(--display); letter-spacing: -0.02em; white-space: nowrap; }
+#big.lost { color: var(--loss); }
+#why { margin-top: 6px; }
+#sum { margin-top: 10px; font-family: var(--drafting); }
+
+#how h2 { margin: 0; font: 600 17px/1.2 var(--text); }
+#how p { margin-top: 4px; max-width: 60ch; }
+#note { font-size: 15px; line-height: 1.45; max-width: 330px; }
+#note p + p { margin-top: 6px; }
+
+/* The chart */
+#stage { position: relative; min-width: 0; height: 620px; overflow: hidden; }
+#chart { position: absolute; left: 0; top: 0; display: block; }
+#chart .plate { fill: var(--plate); }
+#chart .zone { fill: var(--loss-zone); }
+#chart .ink { stroke: var(--ink); fill: none; }
+#chart .in-loss { stroke: var(--plate); fill: none; }
+#chart text { fill: var(--ink); font-family: var(--drafting); }
+#chart text.in-loss { fill: var(--plate); stroke: none; }
+#chart text.head { font: 600 17px var(--text); }
+#chart .loss { fill: var(--loss); }
+#chart .gain { fill: var(--plate); }
+#chart .solid { fill: var(--ink); }
+#chart .missing { fill: var(--panel); stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 4 3.5; }
+
+#ring { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 8px; border: 0; border-radius: 50%; background: transparent; cursor: ns-resize; touch-action: none; }
+#ring span { display: block; width: 28px; height: 28px; border: 6px solid var(--ink); border-radius: 50%; background: var(--plate); }
+#ring:focus-visible { outline-offset: -3px; }
+
+#foot { display: flex; flex-direction: column; gap: 20px; padding: 28px var(--edge) 36px; }
+#foot:empty { display: none; }
+
+@media (min-width: 1060px) {
+  main { display: grid; grid-template-columns: 420px minmax(0, 1fr); min-height: 100vh; }
+  #stage { height: auto; min-height: max(620px, 100vh); }
+  #foot { grid-column: 1 / -1; }
+}
+
+/* The chart is at least 800px wide: the answer stands at the end of the line. */
+.wide #answer, .wide #how { position: absolute; width: min(370px, calc(100% - var(--x) - 28px)); left: var(--x); }
+.wide #how { top: 66px; }
+.wide #how p { margin-top: 9px; }
+.wide #note { margin-top: auto; }

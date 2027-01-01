@@ -14,7 +14,7 @@
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e)](LICENSE)
 
-**[Dashboards](#dashboards)** · **[Architecture](#architecture)** · **[Quick start](#quick-start)** · **[Failure drills](#failure-drills)** · **[Numbers](#measured-on-a-laptop)** · **[How it works](#how-it-works)**
+**[Web page](#did-you-get-a-fair-price)** · **[Dashboards](#dashboards)** · **[Architecture](#architecture)** · **[Quick start](#quick-start)** · **[Failure drills](#failure-drills)** · **[Numbers](#measured-on-a-laptop)** · **[How it works](#how-it-works)**
 
 </div>
 
@@ -41,6 +41,17 @@ Each sale is compared with the volume-weighted average price (VWAP) of its minut
 | `fair` | the loss against the market is within the limit (25 bps, [checked against data](docs/decisions/ADR-010-loss-limit.md)) |
 | `bad_price` | the loss is over the limit; an alert is published |
 | `unverifiable` | the market data of that minute is missing or incomplete, so the system **refuses to judge** |
+
+## Did you get a fair price?
+
+The same check as one web page: describe a sale, and a straight line across three scales shows what it gained
+or lost. Engineers used such alignment charts before calculators. The red area is the money lost.
+
+[![Web page: 0.5 Bitcoin sold at $44,800.00 lost $211.13 against the market average of $45,222.26](docs/img/fair-price-page.png)](web/)
+
+Run `make page` and open <http://localhost:8081>. It needs uv and make, not the stack. The page is static
+and holds nine recorded minutes of real Coinbase trades plus the feed outage of drill T8
+([ADR-011](docs/decisions/ADR-011-web-page.md)). The sale in it is invented. Its source is in [web/](web/).
 
 ## The pipeline underneath
 
@@ -118,6 +129,7 @@ Then open **Grafana at <http://localhost:3030>** (admin / admin).
 ```bash
 make test-unit                     # host-only unit tests
 make test                          # everything incl. Spark + integration, inside the Spark image
+make test-page                     # the web page, in a headless Chrome
 make drill T=T1                    # one failure drill, evidence → docs/drills/T1.txt
 make replay FROM=2026-12-11T06:00:00Z TO=2026-12-11T07:00:00Z
 make recheck FROM=2026-12-28T01:00:00Z TO=2026-12-28T03:00:00Z   # recompute stored verdicts
@@ -304,11 +316,12 @@ Every component is pinned to an exact version, checked against its primary sourc
 producer/      Coinbase WS client, normalise + JSON Schema, dedupe, idempotent Kafka producer
 streaming/     Spark jobs (bronze_ingest, candles_1m, replay_batch) and shared lib
 treasury/      sale price check: contracts, verdict rule, checker, synthetic sales, recheck
+web/           the page "Did you get a fair price?": plain HTML, CSS and JavaScript, no build step
 sql/           TimescaleDB schema and the latency query
 monitoring/    Prometheus config, Grafana provisioning and dashboards
-scripts/       stack checks, measure, inject, migrate, calibration, trade holes, failure drills (T1–T10)
+scripts/       stack checks, measure, inject, migrate, calibration, trade holes, failure drills (T1–T10), page data
 docker/        producer and Spark images, init scripts
-tests/         unit, Spark and integration tests + a recorded Coinbase fixture
+tests/         unit, Spark, integration and browser tests + a recorded Coinbase fixture
 docs/          architecture, ADRs, drills evidence, measurements, versions
 ```
 
@@ -342,9 +355,11 @@ docs/          architecture, ADRs, drills evidence, measurements, versions
 - Trades dropped by the watermark can make a candle slightly incomplete without a recorded gap. If the
   producer cannot tell when its predecessor stopped, it logs `event=gap_unknown` and records no gap.
 - The sales are synthetic, so detection rates say nothing about a real broker.
+- The web page shows recorded minutes, not live prices.
 
 </details>
 
 ## License
 
-[MIT](LICENSE) © 2026 Leith Jendoubi
+[MIT](LICENSE) © 2026 Leith Jendoubi. The fonts in `web/fonts/` are under the SIL Open Font License; the licence
+texts are next to them.

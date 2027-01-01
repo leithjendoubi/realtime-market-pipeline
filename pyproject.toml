@@ -62,5 +62,6 @@ addopts = "-ra --strict-markers"
 markers = [
     "unit: fast, offline, no Docker",
     "spark: needs a SparkSession (runs inside the Spark image, never on the Windows host)",
+    "web: drives the web page in an installed Chrome (make test-page)",
     "integration: needs the Compose stack (make up)",
 ]

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Did you get a fair price?</title>
+<meta name="description" content="Compare the price of one crypto sale with the real market average of the same minute.">
+<meta name="theme-color" content="#BCD8CA">
+<link rel="icon" href="data:,">
+<link rel="preload" href="fonts/special-gothic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/special-gothic-expanded-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/routed-gothic.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<main>
+<div id="side">
+<h1>Did you get a fair price?</h1>
+
+<form id="sale" autocomplete="off" novalidate>
+<span class="part">I sold <input id="amount" type="text" inputmode="decimal" aria-label="Amount sold" value="0.5"> <select id="coin" aria-label="Coin"></select></span>
+<span class="part">at <input id="price" type="text" inputmode="decimal" aria-label="Price you got for one coin, in US dollars" value="$44,800.00"></span>
+<span class="part">on <select id="day" aria-label="Date of the sale"></select></span>
+<span class="part">at <select id="time" aria-label="Time of the sale, in UTC"></select> UTC.</span>
+<button type="submit">Check this sale</button>
+</form>
+<p id="spoken" class="unseen" role="status"></p>
+<noscript><p>This page needs JavaScript to check a sale.</p></noscript>
+
+<section id="answer" aria-label="Answer">
+<p id="lead"></p>
+<p id="big"></p>
+<p id="why"></p>
+<p id="sum"></p>
+</section>
+
+<div id="note">
+<p>This sale is an invented example. The market prices are real Coinbase trades.</p>
+<p><a href="https://github.com/leithjendoubi/realtime-market-pipeline">See how the check works</a></p>
+</div>
+</div>
+
+<div id="stage">
+<svg id="chart" role="img" aria-label="Chart with three scales"></svg>
+<button id="ring" type="button" role="slider" aria-label="Your price" aria-orientation="vertical" hidden><span></span></button>
+<section id="how">
+<h2>How to read it</h2>
+<p></p>
+</section>
+</div>
+
+<div id="foot"></div>
+</main>
+</body>
+</html>
