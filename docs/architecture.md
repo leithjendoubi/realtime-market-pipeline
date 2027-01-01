@@ -83,6 +83,9 @@ flowchart LR
     tsdb --> graf
 ```
 
+The web page in `web/` is not part of this diagram: it is static and never talks to the stack. Its data is
+exported from files in this repository (ADR-011).
+
 ## Guarantees, edge by edge
 
 | Edge | Delivery | What makes it safe |
@@ -110,3 +113,4 @@ flowchart LR
 - [ADR-008](decisions/ADR-008-verdict-rule.md) The verdict rule, and why "unverifiable" exists
 - [ADR-009](decisions/ADR-009-feed-gaps.md) Feed gaps are published before the trades that follow them
 - [ADR-010](decisions/ADR-010-loss-limit.md) The loss limit, checked against normal sales
+- [ADR-011](decisions/ADR-011-web-page.md) The web page is static and shows recorded minutes

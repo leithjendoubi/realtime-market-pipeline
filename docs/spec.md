@@ -2,7 +2,7 @@
 
 > The plan this project was built from (v1.1, November 2026), cited in the code as "spec §N".
 > It describes what was intended; what was measured is in the README and in [drills.md](drills.md).
-> §13 was added in December 2026 for version 2 and is not in the original PDF.
+> §13 (December 2026, version 2) and §14 (January 2027, version 3) are not in the original PDF.
 
 **Event streaming · stateful stream processing · lakehouse · observability.**
 Streaming live crypto trades through Kafka and Spark Structured Streaming into 1-minute candles, VWAP and
@@ -459,3 +459,40 @@ learning, a web UI, cloud deployment.
 - Broker fees are ignored.
 - Trades dropped by the 30 s watermark can make a candle slightly incomplete without a recorded gap.
 - The sales are synthetic, so detection rates say nothing about a real broker.
+
+---
+
+## §14 Version 3: the web page "Did you get a fair price?"
+
+*Added in January 2027. This section is not in the original PDF.*
+
+**Question:** A visitor describes one sale. Was the price fair, bad, or can nobody say?
+
+**What is real:** the market prices are real Coinbase trades, recorded on 2026-12-06. The sale is
+**invented**, and the page says so.
+
+**Out of scope:** live prices, accounts, stored input, other markets, a build step.
+
+### Requirements
+
+| ID | Requirement |
+|---|---|
+| FR-20 | One static page, `web/`, that works without the stack. It loads nothing from other sites. |
+| FR-21 | Export its market data with a script from files in this repository. Offer only complete recorded minutes and the minutes of the feed outage of drill T8. |
+| FR-22 | Give the verdict of `judge()` (ADR-008) with exact decimals. A test compares both on every unit test case. |
+| FR-23 | Draw the sale as an alignment chart: a straight line from the market average through the price to the gain or loss. Without an average there is no line. |
+| FR-24 | Always write the answer in words, with a sum that can be checked by hand. |
+| FR-25 | Work with the keyboard alone and announce the answer to screen readers after a check, not during a drag. Respect `prefers-reduced-motion`. |
+| FR-26 | Work at 1440, 1280 and 390 px width with nothing cut off and no number crossed by the line. |
+
+### What the page answers
+
+| Case | Answer |
+|---|---|
+| `bad_price` | You lost (amount) |
+| `fair` | Your price was fair |
+| `feed_gap`, `no_candle`, `thin_market` | We can't say, with the reason |
+| minute not final | It is too early |
+| empty or unreadable field | We still need the price, or the amount |
+
+The stored minutes contain the first three: bad, fair and a feed gap. The others are covered by tests only.
