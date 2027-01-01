@@ -1,5 +1,4 @@
-# Publishes web/ on GitHub Pages. Started by hand only: Pages must first be turned on in the
-# repository settings with "GitHub Actions" as the source (ADR-011).
+# Publishes web/ on GitHub Pages (ADR-011). Started by hand: run it after a change in web/.
 name: pages
 
 on:

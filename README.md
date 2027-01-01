@@ -47,9 +47,10 @@ Each sale is compared with the volume-weighted average price (VWAP) of its minut
 The same check as one web page: describe a sale, and a straight line across three scales shows what it gained
 or lost. Engineers used such alignment charts before calculators. The red area is the money lost.
 
-[![Web page: 0.5 Bitcoin sold at $44,800.00 lost $211.13 against the market average of $45,222.26](docs/img/fair-price-page.png)](web/)
+[![Web page: 0.5 Bitcoin sold at $44,800.00 lost $211.13 against the market average of $45,222.26](docs/img/fair-price-page.png)](https://leithjendoubi.github.io/realtime-market-pipeline/)
 
-Run `make page` and open <http://localhost:8081>. It needs uv and make, not the stack. The page is static
+**[Open the page](https://leithjendoubi.github.io/realtime-market-pipeline/)**, or run `make page` and open <http://localhost:8081>; that
+needs uv and make, not the stack. The page is static
 and holds nine recorded minutes of real Coinbase trades plus the feed outage of drill T8
 ([ADR-011](docs/decisions/ADR-011-web-page.md)). The sale in it is invented. Its source is in [web/](web/).
 
